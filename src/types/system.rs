@@ -10,3 +10,14 @@ pub struct OpenSubSonicExtension {
 pub struct OpenSubSonicExtensions {
     pub openSubsonicExtensions: Vec<OpenSubSonicExtension>,
 }
+
+#[derive(Serialize, Deserialize)]
+pub struct LicenseBody {
+    pub valid: bool,
+    pub email: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct LicenseResponse {
+    pub license: LicenseBody,
+}

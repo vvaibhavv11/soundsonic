@@ -13,8 +13,7 @@ use axum::{
 use diesel::{ExpressionMethods, QueryDsl, RunQueryDsl, insert_into};
 
 pub fn user_management_routs() -> Router<AppState> {
-    let userm_routs = Router::new().route("/createUser.view", get(create_user).post(create_user));
-    return userm_routs;
+    Router::new().route("/createUser.view", get(create_user).post(create_user))
 }
 
 fn check_if_user_exist(user_name: &String, db_con: &AppState) -> bool {
@@ -38,7 +37,9 @@ async fn create_user(
     } else {
         return (
             StatusCode::BAD_REQUEST,
-            Json(OpenSubSonicResponses::open_subsonic_response()),
+            Json(OpenSubSonicResponses::open_subsonic_response_error(
+                OpenSubsonicErrorCode::MissingParameter,
+            )),
         );
     };
     if check_if_user_exist(&params.username, &db_con) {

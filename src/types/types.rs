@@ -1,6 +1,17 @@
+use axum::{
+    Json, RequestPartsExt,
+    extract::{FromRequestParts, Query, RawForm},
+    http::{StatusCode, request::Parts},
+    middleware::{from_extractor, from_extractor_with_state},
+};
+use diesel::{ExpressionMethods, QueryDsl, RunQueryDsl};
 use serde::{Deserialize, Serialize};
 
-use crate::types::system::{OpenSubSonicExtension, OpenSubSonicExtensions};
+use crate::{
+    schema::users,
+    state::AppState,
+    types::system::{LicenseBody, LicenseResponse, OpenSubSonicExtension, OpenSubSonicExtensions},
+};
 
 #[derive(Debug, Clone, Copy)]
 pub enum OpenSubsonicErrorCode {
@@ -47,6 +58,118 @@ impl OpenSubsonicErrorCode {
     }
 }
 
+#[derive(Deserialize)]
+pub struct OpenSubsonicBaseQuery {
+    pub u: String,
+    pub p: Option<String>,
+    pub t: Option<String>,
+    pub s: Option<String>,
+    pub apiKey: Option<String>,
+    pub v: String,
+    pub c: String,
+    pub f: String,
+}
+
+#[derive(Deserialize)]
+pub struct OpenSubsonicAuth {
+    pub username: String,
+    pub client: String,
+    pub version: String,
+    pub format: String,
+}
+
+impl FromRequestParts<AppState> for OpenSubsonicAuth {
+    type Rejection = (StatusCode, Json<OpenSubSonicResponses>);
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        // ---- 1. Parse query safely ----
+        let Query(query) = Query::<OpenSubsonicBaseQuery>::from_request_parts(parts, state)
+            .await
+            .map_err(|_| {
+                (
+                    StatusCode::BAD_REQUEST,
+                    Json(OpenSubSonicResponses::open_subsonic_response_error(
+                        OpenSubsonicErrorCode::MissingParameter,
+                    )),
+                )
+            })?;
+
+        // ---- 2. Require token + salt ----
+        let (token, salt) = match (query.t.as_ref(), query.s.as_ref()) {
+            (Some(t), Some(s)) => (t, s),
+            _ => {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    Json(OpenSubSonicResponses::open_subsonic_response_error(
+                        OpenSubsonicErrorCode::AuthMechanismNotSupported,
+                    )),
+                ));
+            }
+        };
+
+        // ---- 3. DB lookup (blocking -> spawn_blocking) ----
+        let username = query.u.clone();
+        let pool = state.pool.clone();
+
+        let password = tokio::task::spawn_blocking(
+            move || -> Result<String, (StatusCode, Json<OpenSubSonicResponses>)> {
+                let mut conn = pool.get().map_err(|_| {
+                    (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(OpenSubSonicResponses::open_subsonic_response_error(
+                            OpenSubsonicErrorCode::Generic,
+                        )),
+                    )
+                })?;
+
+                users::table
+                    .select(users::password)
+                    .filter(users::username.eq(username))
+                    .first::<String>(&mut conn)
+                    .map_err(|_| {
+                        (
+                            StatusCode::UNAUTHORIZED,
+                            Json(OpenSubSonicResponses::open_subsonic_response_error(
+                                OpenSubsonicErrorCode::WrongUsernameOrPassword,
+                            )),
+                        )
+                    })
+            },
+        )
+        .await
+        .map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(OpenSubSonicResponses::open_subsonic_response_error(
+                    OpenSubsonicErrorCode::Generic,
+                )),
+            )
+        })??;
+
+        // ---- 4. verify token ----
+        let expected_token = format!("{:x}", md5::compute(format!("{}{}", password, salt)));
+
+        if &expected_token != token {
+            return Err((
+                StatusCode::UNAUTHORIZED,
+                Json(OpenSubSonicResponses::open_subsonic_response_error(
+                    OpenSubsonicErrorCode::NotAuthorized,
+                )),
+            ));
+        }
+
+        Ok(OpenSubsonicAuth {
+            username: query.u,
+            client: query.c,
+            version: query.v,
+            format: query.f,
+        })
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BaseResponse<T> {
@@ -62,9 +185,15 @@ pub struct BaseResponse<T> {
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ErrorResponse {
+struct ErrorResponseBody {
     code: u8,
     message: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ErrorResponse {
+    error: ErrorResponseBody,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -83,6 +212,10 @@ pub enum OpenSubSonicResponses {
         subsonic_response: BaseResponse<OpenSubSonicExtensions>,
         // openSubSonicExtensions: Vec<OpenSubSonicExtension>,
     },
+    License {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<LicenseResponse>,
+    },
 }
 
 impl OpenSubSonicResponses {
@@ -97,6 +230,27 @@ impl OpenSubSonicResponses {
         }
     }
 
+    pub fn license_response(email: Option<String>) -> Self {
+        match email {
+            Some(_) => Self::License {
+                subsonic_response: Self::base_response(Some(LicenseResponse {
+                    license: LicenseBody {
+                        valid: true,
+                        email: email,
+                    },
+                })),
+            },
+            None => Self::License {
+                subsonic_response: Self::base_response(Some(LicenseResponse {
+                    license: LicenseBody {
+                        valid: true,
+                        email: None,
+                    },
+                })),
+            },
+        }
+    }
+
     pub fn open_subsonic_response_error(error_code: OpenSubsonicErrorCode) -> Self {
         Self::OpenSubSonicResponseError {
             subsonic_response: BaseResponse {
@@ -106,8 +260,10 @@ impl OpenSubSonicResponses {
                 server_version: "1.16.1".to_string(),
                 open_subsonic: true,
                 data: Some(ErrorResponse {
-                    code: error_code as u8,
-                    message: error_code.description().to_string(),
+                    error: ErrorResponseBody {
+                        code: error_code as u8,
+                        message: error_code.description().to_string(),
+                    },
                 }),
             },
         }
@@ -119,7 +275,7 @@ impl OpenSubSonicResponses {
         }
     }
 
-    pub fn open_subsonic_extentions() -> Self {
+    pub fn open_subsonic_extensions() -> Self {
         let mut extension: Vec<OpenSubSonicExtension> = Vec::new();
         extension.push(OpenSubSonicExtension {
             name: "apiKeyAuthentication".to_string(),
