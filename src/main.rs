@@ -1,3 +1,4 @@
+mod admin;
 mod db;
 mod routes;
 mod schema;
@@ -12,6 +13,7 @@ use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitEx
 use crate::routes::system_router::system_routers;
 use crate::routes::user_management_router::user_management_routs;
 use crate::state::AppState;
+use crate::admin::routes::admin_router;
 
 #[tokio::main]
 async fn main() {
@@ -28,6 +30,7 @@ async fn main() {
         .init();
     let app = Router::new()
         .nest("/rest", system_routers().merge(user_management_routs()))
+        .nest("/admin", admin_router())
         .layer(TraceLayer::new_for_http())
         .with_state(state);
 
