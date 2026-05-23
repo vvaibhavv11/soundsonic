@@ -21,7 +21,7 @@ fn check_if_user_exist(user_name: &String, db_con: &AppState) -> bool {
     let result = users::table
         .select(users::id)
         .filter(users::username.eq(user_name))
-        .first::<Option<i32>>(conn);
+        .first::<i32>(conn);
     match result {
         Ok(_) => true,
         Err(_) => false,

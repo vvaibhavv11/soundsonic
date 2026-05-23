@@ -1,3 +1,30 @@
+diesel::table! {
+    app_settings (id) {
+        id -> Integer,
+        publicServerUrl -> Text,
+        trustProxyHeaders -> Bool,
+        allowPublicRegistration -> Bool,
+        sessionTimeoutDays -> Integer,
+        failedLoginThreshold -> Integer,
+        lockoutDurationMinutes -> Integer,
+        tempDirectory -> Text,
+        artworkCacheSizeGb -> Double,
+        transcodingEnabled -> Bool,
+        defaultMaxBitrate -> Integer,
+        preferredTranscodeFormat -> Text,
+        strictApiMode -> Bool,
+        reportedApiVersion -> Text,
+    }
+}
+
+diesel::table! {
+    media_folders (id) {
+        id -> Integer,
+        path -> Text,
+        scanMode -> Text,
+    }
+}
+
 // @generated automatically by Diesel CLI.
 
 diesel::table! {
@@ -9,7 +36,7 @@ diesel::table! {
 
 diesel::table! {
     users (id) {
-        id -> Nullable<Integer>,
+        id -> Integer,
         username -> Text,
         password -> Text,
         email -> Text,
@@ -31,4 +58,4 @@ diesel::table! {
 
 diesel::joinable!(user_music_folders -> users (user_id));
 
-diesel::allow_tables_to_appear_in_same_query!(user_music_folders, users,);
+diesel::allow_tables_to_appear_in_same_query!(app_settings, media_folders, user_music_folders, users,);

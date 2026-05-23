@@ -5,22 +5,65 @@ mod schema;
 mod state;
 mod types;
 use axum::Router;
+use diesel::SqliteConnection;
+use diesel::r2d2::{ConnectionManager, Pool};
+use diesel_migrations::{embed_migrations, EmbeddedMigrations, MigrationHarness};
 use dotenvy::dotenv;
 use std::env;
+use std::path::{Path, PathBuf};
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
+use crate::state::AdminEventLevel;
 use crate::routes::system_router::system_routers;
 use crate::routes::user_management_router::user_management_routs;
 use crate::state::AppState;
 use crate::admin::routes::admin_router;
 
+pub const MIGRATIONS: EmbeddedMigrations = embed_migrations!("migrations");
+
+fn run_migrations(database_url: &str) {
+    let manager = ConnectionManager::<SqliteConnection>::new(database_url);
+    let pool = Pool::builder()
+        .build(manager)
+        .expect("failed to create migration pool");
+    let mut conn = pool.get().expect("failed to get migration connection");
+    conn.run_pending_migrations(MIGRATIONS)
+        .expect("failed to run database migrations");
+}
+
 #[tokio::main]
 async fn main() {
     dotenv().ok();
-    let database_url = env::var("DATABASE_URL").expect("DATABASE_URL must be set");
-    let state = AppState::new(&database_url)
+    let database_url = env::var("DATABASE_URL").unwrap_or_else(|_| {
+        let data_home = env::var("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| {
+                let home = env::var("HOME").expect("HOME must be set");
+                Path::new(&home).join(".local").join("share")
+            });
+        let dir = data_home.join("soundsonic");
+        let _ = std::fs::create_dir_all(&dir);
+        dir.join("soundsonic.db")
+            .to_string_lossy()
+            .to_string()
+    });
+
+    if let Some(parent) = Path::new(&database_url).parent() {
+        if !parent.as_os_str().is_empty() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+    }
+
+    run_migrations(&database_url);
+
+    let bind_address = "0.0.0.0:3311";
+    let state = AppState::new(&database_url, bind_address)
         .unwrap_or_else(|_| panic!("Error creating pool for {}", database_url));
+    state.record_event(
+        AdminEventLevel::Info,
+        format!("Admin services initialized on {bind_address} using {database_url}."),
+    );
     tracing_subscriber::registry()
         .with(
             EnvFilter::try_from_default_env()
@@ -34,6 +77,6 @@ async fn main() {
         .layer(TraceLayer::new_for_http())
         .with_state(state);
 
-    let listener = tokio::net::TcpListener::bind("0.0.0.0:3311").await.unwrap();
+    let listener = tokio::net::TcpListener::bind(bind_address).await.unwrap();
     let _ = axum::serve(listener, app).await;
 }

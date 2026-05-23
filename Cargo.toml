@@ -5,9 +5,8 @@ edition = "2024"
 
 [dependencies]
 diesel = { version = "2.3.6", features = ["sqlite", "r2d2", "returning_clauses_for_sqlite_3_35"] }
-# build libsqlite3 as part of the build process
-# uncomment this line if you run into setup issues
-# libsqlite3-sys = { version = "0.36", features = ["bundled"] }
+diesel_migrations = { version = "2.3", features = ["sqlite"] }
+libsqlite3-sys = { version = "0.35", features = ["bundled"] }
 dotenvy = "0.15.7"
 axum = "0.8.8"
 serde = { version = "1.0.228", features = ["derive"] }

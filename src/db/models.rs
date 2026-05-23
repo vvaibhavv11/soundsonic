@@ -1,4 +1,4 @@
-use crate::schema::{user_music_folders, users};
+use crate::schema::{app_settings, media_folders, user_music_folders, users};
 use diesel::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -56,4 +56,41 @@ pub struct NewUser {
 pub struct UserMusicFolder {
     pub user_id: i32,
     pub music_folder_id: i32,
+}
+
+#[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
+#[diesel(table_name = app_settings)]
+#[derive(Serialize, Deserialize)]
+pub struct AppSettings {
+    pub id: i32,
+    pub publicServerUrl: String,
+    pub trustProxyHeaders: bool,
+    pub allowPublicRegistration: bool,
+    pub sessionTimeoutDays: i32,
+    pub failedLoginThreshold: i32,
+    pub lockoutDurationMinutes: i32,
+    pub tempDirectory: String,
+    pub artworkCacheSizeGb: f64,
+    pub transcodingEnabled: bool,
+    pub defaultMaxBitrate: i32,
+    pub preferredTranscodeFormat: String,
+    pub strictApiMode: bool,
+    pub reportedApiVersion: String,
+}
+
+#[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
+#[diesel(table_name = media_folders)]
+#[derive(Serialize, Deserialize)]
+pub struct MediaFolder {
+    pub id: i32,
+    pub path: String,
+    pub scanMode: String,
+}
+
+#[derive(Debug, Clone, Insertable)]
+#[diesel(table_name = media_folders)]
+#[derive(Serialize, Deserialize)]
+pub struct NewMediaFolder {
+    pub path: String,
+    pub scanMode: String,
 }

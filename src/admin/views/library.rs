@@ -1,156 +1,242 @@
-use maud::{html, Markup};
-use crate::admin::layout::layout;
+use axum::{
+    Form,
+    extract::{Path, Query, State},
+    response::{IntoResponse, Redirect, Response},
+};
+use maud::{Markup, html};
+use serde::Deserialize;
 
-pub async fn library() -> Markup {
-    layout("Library Management", html! {
-        div class="flex flex-col gap-6" {
-            
-            // Library Paths
-            div class="glass-card rounded-xl border border-white/5 overflow-hidden" {
-                div class="px-6 py-4 border-b border-white/5 flex items-center justify-between bg-black/20" {
-                    h2 class="text-lg font-medium text-white flex items-center gap-2" {
-                        i class="ph ph-hard-drives text-primary-400" {} "Media Folders" 
-                    }
-                    button class="bg-slate-800 hover:bg-slate-700 text-slate-300 border border-white/5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-2" {
-                        i class="ph ph-plus" {} "Add Directory"
-                    }
+use crate::{
+    admin::{
+        auth::AdminUser,
+        layout::{NoticeTone, PageNotice, layout},
+        service::{
+            admin_overview, create_media_folder, delete_media_folder, list_media_folders,
+            music_folder_assignment_count,
+        },
+    },
+    state::{AdminEventLevel, AppState},
+};
+
+#[derive(Default, Deserialize)]
+pub struct LibraryQuery {
+    pub status: Option<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+pub struct MediaFolderForm {
+    pub path: String,
+    pub scan_mode: String,
+}
+
+pub async fn library(
+    admin_user: AdminUser,
+    State(state): State<AppState>,
+    Query(query): Query<LibraryQuery>,
+) -> Markup {
+    let folders = list_media_folders(&state).unwrap_or_default();
+    let overview = admin_overview(&state).ok();
+    let folder_links = music_folder_assignment_count(&state).unwrap_or_default();
+    let notice_data = library_notice(&query);
+    let notice = notice_data.as_ref().map(|(tone, message)| PageNotice {
+        tone: *tone,
+        message,
+    });
+
+    layout(
+        "Library Management",
+        "library",
+        &admin_user,
+        notice,
+        html! {
+            div class="space-y-6" {
+                div class="grid grid-cols-1 md:grid-cols-4 gap-6" {
+                    (metric("Media Folders", &folders.len().to_string(), "ph-folders"))
+                    (metric("Folder Assignments", &folder_links.to_string(), "ph-user-list"))
+                    (metric("Users", &overview.as_ref().map(|data| data.total_users).unwrap_or_default().to_string(), "ph-users"))
+                    (metric("Streaming Users", &overview.as_ref().map(|data| data.stream_users).unwrap_or_default().to_string(), "ph-play-circle"))
                 }
-                div class="p-6 overflow-x-auto" {
-                    table class="w-full text-left" {
-                        thead class="text-xs uppercase tracking-wider text-slate-500 border-b border-white/5" {
-                            tr {
-                                th class="pb-3 font-semibold" { "Path" }
-                                th class="pb-3 font-semibold w-32" { "Scan Mode" }
-                                th class="pb-3 font-semibold text-right" { "Actions" }
+
+                div class="grid grid-cols-1 xl:grid-cols-[1.3fr_0.7fr] gap-6" {
+                    div class="glass-card rounded-xl border border-white/5 overflow-hidden" {
+                        div class="px-6 py-4 border-b border-white/5 bg-black/20 flex items-center justify-between" {
+                            h2 class="text-lg font-medium text-white flex items-center gap-2" {
+                                i class="ph ph-hard-drives text-primary-400" {}
+                                "Registered Media Folders"
+                            }
+                            span class="text-xs uppercase tracking-wider text-slate-500" { "Persisted in SQLite" }
+                        }
+                        div class="overflow-x-auto" {
+                            table class="w-full text-left text-sm" {
+                                thead class="bg-black/20 text-xs uppercase tracking-wider text-slate-500" {
+                                    tr {
+                                        th class="px-6 py-4 font-semibold" { "Path" }
+                                        th class="px-6 py-4 font-semibold" { "Scan Mode" }
+                                        th class="px-6 py-4 font-semibold text-right" { "Actions" }
+                                    }
+                                }
+                                tbody class="divide-y divide-white/5" {
+                                    @if folders.is_empty() {
+                                        tr {
+                                            td colspan="3" class="px-6 py-10 text-center text-slate-400" {
+                                                "No media folders have been registered yet."
+                                            }
+                                        }
+                                    } @else {
+                                        @for folder in &folders {
+                                            tr class="hover:bg-white/[0.02] transition-colors" {
+                                                td class="px-6 py-4 font-mono text-slate-200" { (&folder.path) }
+                                                td class="px-6 py-4" {
+                                                    span class=(if folder.scanMode == "watch" {
+                                                        "inline-flex rounded-full border border-sky-500/20 bg-sky-500/10 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-sky-300"
+                                                    } else {
+                                                        "inline-flex rounded-full border border-white/10 bg-black/20 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-300"
+                                                    }) {
+                                                        @if folder.scanMode == "watch" { "Inotify Watch" } @else { "Scheduled" }
+                                                    }
+                                                }
+                                                td class="px-6 py-4 text-right" {
+                                                    form action=(format!("/admin/library/folders/{}/delete", folder.id)) method="POST" {
+                                                        button type="submit" class="inline-flex items-center gap-2 rounded-lg border border-rose-500/20 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-300 transition-colors hover:bg-rose-500/20" {
+                                                            i class="ph ph-trash" {}
+                                                            "Remove"
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
-                        tbody class="text-sm divide-y divide-white/5" {
-                            tr class="hover:bg-white/[0.02] transition-colors" {
-                                td class="py-4 font-mono text-slate-300 flex items-center gap-3" { 
-                                    i class="ph-fill ph-folder text-amber-500 text-lg" {}
-                                    "/data/music/FLACs" 
+                    }
+
+                    div class="glass-card rounded-xl border border-white/5 overflow-hidden" {
+                        div class="px-6 py-4 border-b border-white/5 bg-black/20" {
+                            h2 class="text-lg font-medium text-white flex items-center gap-2" {
+                                i class="ph ph-plus text-emerald-400" {}
+                                "Add Folder"
+                            }
+                        }
+                        div class="p-6 space-y-4" {
+                            form action="/admin/library/folders" method="POST" class="space-y-4" {
+                                div {
+                                    label for="path" class="block text-sm font-medium text-slate-300 mb-1.5" { "Absolute path" }
+                                    input type="text" name="path" id="path" placeholder="/data/music" class="w-full rounded-lg border border-white/10 bg-black/30 px-4 py-2.5 font-mono text-sm text-white placeholder-slate-500 transition-all focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50" {}
                                 }
-                                td class="py-4" {
-                                    span class="px-2 py-1 rounded text-xs tracking-wide bg-blue-500/10 text-blue-400 border border-blue-500/20" { "Inotify Watch" }
+                                div {
+                                    label for="scan_mode" class="block text-sm font-medium text-slate-300 mb-1.5" { "Scan mode" }
+                                    select name="scan_mode" id="scan_mode" class="w-full rounded-lg border border-white/10 bg-black/30 px-4 py-2.5 text-sm text-white transition-all focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50" {
+                                        option value="scheduled" { "Scheduled" }
+                                        option value="watch" { "Watch for changes" }
+                                    }
                                 }
-                                td class="py-4 text-right space-x-2" {
-                                    button class="text-slate-400 hover:text-primary-400 transition-colors bg-black/30 p-2 rounded-md border border-white/5" title="Rescan immediately" { i class="ph ph-arrows-clockwise text-lg" {} }
-                                    button class="text-slate-400 hover:text-rose-400 transition-colors bg-black/30 p-2 rounded-md border border-white/5" title="Remove" { i class="ph ph-trash text-lg" {} }
+                                button type="submit" class="inline-flex items-center gap-2 rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-medium text-white shadow-lg shadow-primary-900/20 transition-colors hover:bg-primary-500" {
+                                    i class="ph ph-plus-circle" {}
+                                    "Register Folder"
                                 }
                             }
-                            tr class="hover:bg-white/[0.02] transition-colors" {
-                                td class="py-4 font-mono text-slate-300 flex items-center gap-3" { 
-                                    i class="ph-fill ph-folder text-amber-500 text-lg" {}
-                                    "/mnt/external_hdd/MP3s" 
-                                }
-                                td class="py-4" {
-                                    span class="px-2 py-1 rounded text-xs tracking-wide bg-slate-800 text-slate-400 border border-white/10" { "Scheduled" }
-                                }
-                                td class="py-4 text-right space-x-2" {
-                                    button class="text-slate-400 hover:text-primary-400 transition-colors bg-black/30 p-2 rounded-md border border-white/5" title="Rescan immediately" { i class="ph ph-arrows-clockwise text-lg" {} }
-                                    button class="text-slate-400 hover:text-rose-400 transition-colors bg-black/30 p-2 rounded-md border border-white/5" title="Remove" { i class="ph ph-trash text-lg" {} }
-                                }
+
+                            div class="rounded-xl border border-white/5 bg-black/20 p-4 text-sm text-slate-400 leading-6" {
+                                "Folder registration is now persisted. Scan jobs and filesystem watchers still need a backend worker before they can execute."
                             }
                         }
                     }
                 }
             }
+        },
+    )
+}
 
-            div class="grid grid-cols-1 lg:grid-cols-2 gap-6" {
-                // Scan Controls
-                div class="glass-card rounded-xl border border-white/5 overflow-hidden flex flex-col" {
-                    div class="px-6 py-4 border-b border-white/5 bg-black/20" {
-                        h2 class="text-lg font-medium text-white flex items-center gap-2" {
-                            i class="ph ph-scan text-purple-400" {} "Scan Engine" 
-                        }
-                    }
-                    div class="p-6 flex-1 space-y-6" {
-                        
-                        div class="space-y-3" {
-                            button class="w-full flex items-center justify-between p-4 rounded-lg bg-primary-600/20 hover:bg-primary-600/40 text-primary-300 transition-colors border border-primary-500/30 group" {
-                                div class="flex items-center gap-3" {
-                                    i class="ph ph-magnifying-glass text-xl group-hover:scale-110 transition-transform" {}
-                                    div class="text-left" {
-                                        p class="font-medium text-primary-100" { "Full Metadata Scan" }
-                                        p class="text-xs text-primary-400/70" { "Scans all files and applies new tag modifications." }
-                                    }
-                                }
-                                i class="ph ph-caret-right text-lg opacity-50" {}
-                            }
-                            
-                            button class="w-full flex items-center justify-between p-4 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 transition-colors border border-emerald-500/30 group" {
-                                div class="flex items-center gap-3" {
-                                    i class="ph ph-music-notes-plus text-xl group-hover:scale-110 transition-transform" {}
-                                    div class="text-left" {
-                                        p class="font-medium text-emerald-100" { "Quick Scan" }
-                                        p class="text-xs text-emerald-400/70" { "Only scans for newly added or deleted files based on timestamps." }
-                                    }
-                                }
-                                i class="ph ph-caret-right text-lg opacity-50" {}
-                            }
-                        }
-                        
-                        hr class="border-white/5" {}
-                        
-                        div class="space-y-4" {
-                            p class="text-sm font-medium text-slate-300 mb-2" { "Scan Scheduling" }
-                            label class="flex items-center gap-3 text-sm text-slate-400" {
-                                input type="checkbox" checked class="w-4 h-4 rounded bg-slate-800 border-white/20 text-primary-500 focus:ring-primary-500/50" {}
-                                "Enable file system watchers (inotify) for instant updates"
-                            }
-                            div class="flex items-center gap-3" {
-                                label class="text-sm text-slate-400" { "Full scan interval:" }
-                                select class="bg-black/30 border border-white/10 rounded border-white/10 px-3 py-1 text-sm text-white outline-none focus:border-primary-500" {
-                                    option value="0" { "Never" }
-                                    option value="24" selected { "Daily (at 3 AM)" }
-                                    option value="168" { "Weekly" }
-                                }
-                            }
-                        }
-                    }
-                }
-                
-                // Metadata Tools
-                div class="glass-card rounded-xl border border-white/5 overflow-hidden flex flex-col" {
-                    div class="px-6 py-4 border-b border-white/5 bg-black/20" {
-                        h2 class="text-lg font-medium text-white flex items-center gap-2" {
-                            i class="ph ph-wrench text-amber-400" {} "Maintenance Tools" 
-                        }
-                    }
-                    div class="p-6 flex-1 space-y-4" {
-                        
-                        div class="p-4 rounded-lg border border-rose-500/20 bg-rose-500/5 flex gap-4" {
-                            div class="mt-0.5" { i class="ph ph-warning-circle text-xl text-rose-400" {} }
-                            div {
-                                h3 class="text-sm font-medium text-rose-200" { "Clean Database Orphan Links" }
-                                p class="text-xs text-rose-400/70 mt-1 mb-3" { "Removes database entries for files that no longer exist on the filesystem. Use with caution." }
-                                button class="px-4 py-1.5 rounded bg-rose-600/80 hover:bg-rose-500 text-white text-xs font-semibold uppercase tracking-wider transition-colors" { "Clean Orphans" }
-                            }
-                        }
-                        
-                        div class="p-4 rounded-lg border border-white/5 bg-black/20 flex gap-4" {
-                            div class="mt-0.5" { i class="ph ph-image-square text-xl text-slate-400" {} }
-                            div {
-                                h3 class="text-sm font-medium text-slate-200" { "Rebuild Album Art Cache" }
-                                p class="text-xs text-slate-500 mt-1 mb-3" { "Forces regeneration of thumbnail images and clears missing artwork cache." }
-                                button class="px-4 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold uppercase tracking-wider transition-colors border border-white/5" { "Rebuild Art" }
-                            }
-                        }
-                        
-                        div class="p-4 rounded-lg border border-white/5 bg-black/20 flex gap-4" {
-                            div class="mt-0.5" { i class="ph ph-waveform text-xl text-slate-400" {} }
-                            div {
-                                h3 class="text-sm font-medium text-slate-200" { "Generate Waveforms" }
-                                p class="text-xs text-slate-500 mt-1 mb-3 flex items-center gap-2" { 
-                                    "Pre-computes audio waveform files for faster sought-scrubbing. This is very CPU intensive." 
-                                    span class="px-1.5 py-0.5 bg-indigo-500/20 border border-indigo-500/30 text-[10px] uppercase font-bold text-indigo-400 rounded" {"Coming Soon"}
-                                }
-                                button disabled class="px-4 py-1.5 rounded bg-slate-800/50 text-slate-600 text-xs font-semibold uppercase tracking-wider pointer-events-none border border-white/5" { "Generate" }
-                            }
-                        }
-                    }
-                }
-            }
+pub async fn folder_create_post(
+    admin_user: AdminUser,
+    State(state): State<AppState>,
+    Form(form): Form<MediaFolderForm>,
+) -> Response {
+    match create_media_folder(&state, &form.path, &form.scan_mode) {
+        Ok(folder) => {
+            state.record_event(
+                AdminEventLevel::Info,
+                format!(
+                    "Administrator '{}' registered media folder '{}' ({})",
+                    admin_user.username, folder.path, folder.scanMode
+                ),
+            );
+            Redirect::to("/admin/library?status=folder-created").into_response()
         }
-    })
+        Err(error) => {
+            state.record_event(
+                AdminEventLevel::Error,
+                format!(
+                    "Administrator '{}' failed to register media folder '{}': {}",
+                    admin_user.username, form.path, error
+                ),
+            );
+            Redirect::to("/admin/library?error=folder-create-failed").into_response()
+        }
+    }
+}
+
+pub async fn folder_delete_post(
+    Path(id): Path<i32>,
+    admin_user: AdminUser,
+    State(state): State<AppState>,
+) -> Response {
+    match delete_media_folder(&state, id) {
+        Ok(true) => {
+            state.record_event(
+                AdminEventLevel::Warn,
+                format!(
+                    "Administrator '{}' removed media folder id {}.",
+                    admin_user.username, id
+                ),
+            );
+            Redirect::to("/admin/library?status=folder-deleted").into_response()
+        }
+        Ok(false) => Redirect::to("/admin/library?error=folder-not-found").into_response(),
+        Err(error) => {
+            state.record_event(
+                AdminEventLevel::Error,
+                format!(
+                    "Administrator '{}' failed to remove media folder id {}: {}",
+                    admin_user.username, id, error
+                ),
+            );
+            Redirect::to("/admin/library?error=folder-delete-failed").into_response()
+        }
+    }
+}
+
+fn library_notice(query: &LibraryQuery) -> Option<(NoticeTone, &'static str)> {
+    if let Some(status) = query.status.as_deref() {
+        return match status {
+            "folder-created" => Some((NoticeTone::Info, "Media folder registered successfully.")),
+            "folder-deleted" => Some((NoticeTone::Info, "Media folder removed successfully.")),
+            _ => None,
+        };
+    }
+
+    if let Some(error) = query.error.as_deref() {
+        return match error {
+            "folder-not-found" => Some((NoticeTone::Error, "That media folder no longer exists.")),
+            "folder-create-failed" => Some((NoticeTone::Error, "SoundSonic could not register that media folder. Check the folder path and try again.")),
+            "folder-delete-failed" => Some((NoticeTone::Error, "SoundSonic could not remove that media folder.")),
+            _ => Some((NoticeTone::Error, "The requested media-folder operation failed.")),
+        };
+    }
+
+    None
+}
+
+fn metric(title: &str, value: &str, icon: &str) -> Markup {
+    html! {
+        div class="glass-card rounded-xl border border-white/5 p-6" {
+            p class="text-xs uppercase tracking-wider text-slate-500 flex items-center gap-2" {
+                i class=(format!("ph {icon}")) {}
+                (title)
+            }
+            p class="mt-3 text-3xl font-semibold text-white" { (value) }
+        }
+    }
 }

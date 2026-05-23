@@ -7,16 +7,24 @@ use crate::admin::views::{
 pub fn admin_router() -> Router<AppState> {
     Router::new()
         .route("/login", get(login::login_form).post(login::login_post))
+        .route("/logout", get(login::logout))
         .route("/", get(dashboard::index))
-        
-        .route("/users", get(users::users))
+
+        .route("/users", get(users::users).post(users::user_create_post))
         .route("/users/new", get(users::user_create))
         .route("/users/{id}/edit", get(users::user_edit))
-        
+        .route("/users/{id}", axum::routing::post(users::user_update_post))
+        .route("/users/{id}/delete", axum::routing::post(users::user_delete_post))
+
         .route("/library", get(library::library))
-        .route("/playback", get(playback::playback))
-        .route("/settings", get(settings::settings))
-        
+        .route("/library/folders", axum::routing::post(library::folder_create_post))
+        .route(
+            "/library/folders/{id}/delete",
+            axum::routing::post(library::folder_delete_post),
+        )
+        .route("/playback", get(playback::playback).post(playback::playback_save))
+        .route("/settings", get(settings::settings).post(settings::settings_save))
+
         .route("/logs", get(logs::logs))
         .route("/clients", get(clients::clients))
         .route("/jobs", get(jobs::jobs))
