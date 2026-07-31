@@ -84,44 +84,45 @@ impl FromRequestParts<AppState> for OpenSubsonicAuth {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
+        let err =
+            |code: OpenSubsonicErrorCode, status: StatusCode| -> (StatusCode, Json<OpenSubSonicResponses>) {
+                (
+                    status,
+                    Json(OpenSubSonicResponses::open_subsonic_response_error(code)),
+                )
+            };
+
         // ---- 1. Parse query safely ----
         let Query(query) = Query::<OpenSubsonicBaseQuery>::from_request_parts(parts, state)
             .await
-            .map_err(|_| {
-                (
-                    StatusCode::BAD_REQUEST,
-                    Json(OpenSubSonicResponses::open_subsonic_response_error(
-                        OpenSubsonicErrorCode::MissingParameter,
-                    )),
-                )
-            })?;
+            .map_err(|_| err(OpenSubsonicErrorCode::MissingParameter, StatusCode::BAD_REQUEST))?;
 
-        // ---- 2. Require token + salt ----
-        let (token, salt) = match (query.t.as_ref(), query.s.as_ref()) {
-            (Some(t), Some(s)) => (t, s),
-            _ => {
-                return Err((
-                    StatusCode::BAD_REQUEST,
-                    Json(OpenSubSonicResponses::open_subsonic_response_error(
-                        OpenSubsonicErrorCode::AuthMechanismNotSupported,
-                    )),
-                ));
-            }
-        };
+        // ---- 2. Determine auth method ----
+        let has_token_salt = query.t.is_some() && query.s.is_some();
+        let has_password = query.p.is_some();
+
+        if has_token_salt && has_password {
+            return Err(err(
+                OpenSubsonicErrorCode::ConflictingAuthMechanisms,
+                StatusCode::BAD_REQUEST,
+            ));
+        }
+
+        if !has_token_salt && !has_password {
+            return Err(err(
+                OpenSubsonicErrorCode::MissingParameter,
+                StatusCode::BAD_REQUEST,
+            ));
+        }
 
         // ---- 3. DB lookup (blocking -> spawn_blocking) ----
         let username = query.u.clone();
         let pool = state.pool.clone();
 
-        let password = tokio::task::spawn_blocking(
+        let stored_password = tokio::task::spawn_blocking(
             move || -> Result<String, (StatusCode, Json<OpenSubSonicResponses>)> {
                 let mut conn = pool.get().map_err(|_| {
-                    (
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        Json(OpenSubSonicResponses::open_subsonic_response_error(
-                            OpenSubsonicErrorCode::Generic,
-                        )),
-                    )
+                    err(OpenSubsonicErrorCode::Generic, StatusCode::INTERNAL_SERVER_ERROR)
                 })?;
 
                 users::table
@@ -129,34 +130,38 @@ impl FromRequestParts<AppState> for OpenSubsonicAuth {
                     .filter(users::username.eq(username))
                     .first::<String>(&mut conn)
                     .map_err(|_| {
-                        (
+                        err(
+                            OpenSubsonicErrorCode::WrongUsernameOrPassword,
                             StatusCode::UNAUTHORIZED,
-                            Json(OpenSubSonicResponses::open_subsonic_response_error(
-                                OpenSubsonicErrorCode::WrongUsernameOrPassword,
-                            )),
                         )
                     })
             },
         )
         .await
-        .map_err(|_| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(OpenSubSonicResponses::open_subsonic_response_error(
-                    OpenSubsonicErrorCode::Generic,
-                )),
-            )
-        })??;
+        .map_err(|_| err(OpenSubsonicErrorCode::Generic, StatusCode::INTERNAL_SERVER_ERROR))??;
 
-        // ---- 4. verify token ----
-        let expected_token = format!("{:x}", md5::compute(format!("{}{}", password, salt)));
+        // ---- 4. Verify credentials ----
+        let authenticated = if has_token_salt {
+            let token = query.t.as_ref().unwrap();
+            let salt = query.s.as_ref().unwrap();
+            let expected = format!("{:x}", md5::compute(format!("{}{}", stored_password, salt)));
+            expected == *token
+        } else {
+            let supplied = query.p.as_ref().unwrap();
+            if let Some(hex) = supplied.strip_prefix("enc:") {
+                match decode_hex_password(hex) {
+                    Some(decoded) => decoded == stored_password,
+                    None => false,
+                }
+            } else {
+                *supplied == stored_password
+            }
+        };
 
-        if &expected_token != token {
-            return Err((
+        if !authenticated {
+            return Err(err(
+                OpenSubsonicErrorCode::WrongUsernameOrPassword,
                 StatusCode::UNAUTHORIZED,
-                Json(OpenSubSonicResponses::open_subsonic_response_error(
-                    OpenSubsonicErrorCode::NotAuthorized,
-                )),
             ));
         }
 
@@ -307,4 +312,15 @@ impl OpenSubSonicResponses {
             })),
         }
     }
+}
+
+fn decode_hex_password(hex: &str) -> Option<String> {
+    if hex.len() % 2 != 0 {
+        return None;
+    }
+    let bytes: Option<Vec<u8>> = (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).ok())
+        .collect();
+    bytes.and_then(|b| String::from_utf8(b).ok())
 }
