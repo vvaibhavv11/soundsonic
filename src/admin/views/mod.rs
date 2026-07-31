@@ -1,5 +1,6 @@
 pub mod about;
 pub mod login;
+pub mod register;
 pub mod clients;
 pub mod dashboard;
 pub mod jobs;

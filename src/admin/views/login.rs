@@ -1,6 +1,6 @@
 use axum::{
     Form,
-    extract::State,
+    extract::{Query, State},
     http::{HeaderMap, header::SET_COOKIE},
     response::{IntoResponse, Redirect, Response},
 };
@@ -18,19 +18,33 @@ use crate::{
     state::AppState,
 };
 
+#[derive(Default, Deserialize)]
+pub struct LoginQuery {
+    pub registered: Option<String>,
+}
+
 #[derive(Deserialize)]
 pub struct LoginPayload {
     pub username: String,
     pub password: String,
 }
 
-pub async fn login_form(State(state): State<AppState>, headers: HeaderMap) -> Response {
+pub async fn login_form(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<LoginQuery>,
+) -> Response {
     if try_restore_session(&headers, &state).is_some() {
         return Redirect::to("/admin").into_response();
     }
 
     let bootstrap_available = admin_user_count(&state).unwrap_or_default() == 0;
-    render_login(None, bootstrap_available).into_response()
+
+    let success = query.registered.as_deref().and_then(|v| {
+        if v == "1" { Some("Account created successfully! Sign in with your new credentials.") } else { None }
+    });
+
+    render_login(None, bootstrap_available, success).into_response()
 }
 
 pub async fn login_post(
@@ -45,6 +59,7 @@ pub async fn login_post(
         return render_login(
             Some("Enter both a username and a password."),
             bootstrap_available,
+            None,
         )
         .into_response();
     }
@@ -60,6 +75,7 @@ pub async fn login_post(
                 Err(_) => render_login(
                     Some("SoundSonic created the session but could not write the session cookie."),
                     false,
+                    None,
                 )
                 .into_response(),
             }
@@ -70,7 +86,7 @@ pub async fn login_post(
                 format!("Rejected admin login attempt for username '{}'.", username),
             );
             let bootstrap_available = admin_user_count(&state).unwrap_or_default() == 0;
-            render_login(Some("Invalid administrator credentials."), bootstrap_available)
+            render_login(Some("Invalid administrator credentials."), bootstrap_available, None)
                 .into_response()
         }
         Err(error) => {
@@ -78,7 +94,7 @@ pub async fn login_post(
                 crate::state::AdminEventLevel::Error,
                 format!("Admin login failed due to an internal error: {error}"),
             );
-            render_login(Some(&error), false).into_response()
+            render_login(Some(&error), false, None).into_response()
         }
     }
 }
@@ -95,7 +111,7 @@ pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Respon
     response
 }
 
-fn render_login(error: Option<&str>, bootstrap_available: bool) -> Markup {
+fn render_login(error: Option<&str>, bootstrap_available: bool, success: Option<&str>) -> Markup {
     html! {
         (DOCTYPE)
         html lang="en" {
@@ -146,6 +162,13 @@ fn render_login(error: Option<&str>, bootstrap_available: bool) -> Markup {
                         p class="text-slate-400 text-sm mt-1 text-center" { "Sign in with an administrator account to access the control panel." }
                     }
 
+                    @if let Some(message) = success {
+                        div class="bg-emerald-500/10 border border-emerald-500/20 rounded-lg p-3 mb-6 flex items-start gap-3" {
+                            i class="ph-fill ph-check-circle text-emerald-400 text-lg mt-0.5" {}
+                            p class="text-sm text-emerald-200" { (message) }
+                        }
+                    }
+
                     @if let Some(message) = error {
                         div class="bg-rose-500/10 border border-rose-500/20 rounded-lg p-3 mb-6 flex items-start gap-3" {
                             i class="ph-fill ph-warning-circle text-rose-400 text-lg mt-0.5" {}
@@ -190,6 +213,12 @@ fn render_login(error: Option<&str>, bootstrap_available: bool) -> Markup {
 
                         button type="submit" class="w-full flex justify-center py-2.5 px-4 border border-transparent rounded-lg shadow-sm shadow-primary-900/20 text-sm font-medium text-white bg-primary-600 hover:bg-primary-500 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 transition-colors mt-2" {
                             "Sign In"
+                        }
+                    }
+                    div class="mt-6 text-center" {
+                        p class="text-sm text-slate-400" {
+                            "Don't have an account? "
+                            a href="/admin/register" class="text-primary-400 hover:text-primary-300 font-medium transition-colors" { "Create one" }
                         }
                     }
                 }

@@ -1,12 +1,13 @@
 use axum::{routing::get, Router};
 use crate::state::AppState;
 use crate::admin::views::{
-    dashboard, users, library, playback, settings, logs, clients, jobs, about, login
+    dashboard, users, library, playback, settings, logs, clients, jobs, about, login, register,
 };
 
 pub fn admin_router() -> Router<AppState> {
     Router::new()
         .route("/login", get(login::login_form).post(login::login_post))
+        .route("/register", get(register::register_form).post(register::register_post))
         .route("/logout", get(login::logout))
         .route("/", get(dashboard::index))
 
