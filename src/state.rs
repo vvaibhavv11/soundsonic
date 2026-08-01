@@ -14,9 +14,20 @@ pub struct AppState {
     pub pool: Pool<ConnectionManager<SqliteConnection>>,
     pub admin_sessions: Arc<RwLock<HashMap<String, AdminSession>>>,
     pub admin_events: Arc<RwLock<Vec<AdminEvent>>>,
+    pub now_playing: Arc<RwLock<Vec<NowPlayingState>>>,
     pub started_at: Instant,
     pub database_url: Arc<str>,
     pub bind_address: Arc<str>,
+}
+
+/// An in-memory record of a user currently playing a song, populated by
+/// future stream/scrobble endpoints and consumed by `getNowPlaying`.
+#[derive(Clone, Debug)]
+pub struct NowPlayingState {
+    pub song_id: i32,
+    pub username: String,
+    pub started_at: Instant,
+    pub player_id: i32,
 }
 
 #[derive(Clone, Debug)]
@@ -52,6 +63,7 @@ impl AppState {
             pool,
             admin_sessions: Arc::new(RwLock::new(HashMap::new())),
             admin_events: Arc::new(RwLock::new(Vec::new())),
+            now_playing: Arc::new(RwLock::new(Vec::new())),
             started_at: Instant::now(),
             database_url: Arc::from(database_url),
             bind_address: Arc::from(bind_address),
@@ -59,7 +71,10 @@ impl AppState {
     }
 
     pub fn record_event(&self, level: AdminEventLevel, message: impl Into<String>) {
-        let mut events = self.admin_events.write().expect("admin events lock poisoned");
+        let mut events = self
+            .admin_events
+            .write()
+            .expect("admin events lock poisoned");
         events.push(AdminEvent {
             at: Instant::now(),
             level,
@@ -73,7 +88,10 @@ impl AppState {
     }
 
     pub fn recent_events(&self, limit: usize) -> Vec<AdminEvent> {
-        let events = self.admin_events.read().expect("admin events lock poisoned");
+        let events = self
+            .admin_events
+            .read()
+            .expect("admin events lock poisoned");
         events.iter().rev().take(limit).cloned().collect()
     }
 
