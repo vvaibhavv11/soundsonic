@@ -86,7 +86,10 @@ pub async fn playback_save(
         Ok(_) => {
             state.record_event(
                 AdminEventLevel::Info,
-                format!("Administrator '{}' updated playback settings.", admin_user.username),
+                format!(
+                    "Administrator '{}' updated playback settings.",
+                    admin_user.username
+                ),
             );
             Redirect::to("/admin/playback?status=playback-saved").into_response()
         }

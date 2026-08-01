@@ -220,9 +220,18 @@ fn library_notice(query: &LibraryQuery) -> Option<(NoticeTone, &'static str)> {
     if let Some(error) = query.error.as_deref() {
         return match error {
             "folder-not-found" => Some((NoticeTone::Error, "That media folder no longer exists.")),
-            "folder-create-failed" => Some((NoticeTone::Error, "SoundSonic could not register that media folder. Check the folder path and try again.")),
-            "folder-delete-failed" => Some((NoticeTone::Error, "SoundSonic could not remove that media folder.")),
-            _ => Some((NoticeTone::Error, "The requested media-folder operation failed.")),
+            "folder-create-failed" => Some((
+                NoticeTone::Error,
+                "SoundSonic could not register that media folder. Check the folder path and try again.",
+            )),
+            "folder-delete-failed" => Some((
+                NoticeTone::Error,
+                "SoundSonic could not remove that media folder.",
+            )),
+            _ => Some((
+                NoticeTone::Error,
+                "The requested media-folder operation failed.",
+            )),
         };
     }
 

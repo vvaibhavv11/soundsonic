@@ -41,7 +41,11 @@ pub async fn login_form(
     let bootstrap_available = admin_user_count(&state).unwrap_or_default() == 0;
 
     let success = query.registered.as_deref().and_then(|v| {
-        if v == "1" { Some("Account created successfully! Sign in with your new credentials.") } else { None }
+        if v == "1" {
+            Some("Account created successfully! Sign in with your new credentials.")
+        } else {
+            None
+        }
     });
 
     render_login(None, bootstrap_available, success).into_response()
@@ -86,8 +90,12 @@ pub async fn login_post(
                 format!("Rejected admin login attempt for username '{}'.", username),
             );
             let bootstrap_available = admin_user_count(&state).unwrap_or_default() == 0;
-            render_login(Some("Invalid administrator credentials."), bootstrap_available, None)
-                .into_response()
+            render_login(
+                Some("Invalid administrator credentials."),
+                bootstrap_available,
+                None,
+            )
+            .into_response()
         }
         Err(error) => {
             state.record_event(

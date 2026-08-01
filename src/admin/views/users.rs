@@ -12,8 +12,8 @@ use crate::{
         auth::{AdminUser, clear_session_cookie, remove_session},
         layout::{NoticeTone, PageNotice, layout},
         service::{
-            AdminUserPayload, admin_overview, admin_user_count, create_user, delete_user,
-            get_user, update_user,
+            AdminUserPayload, admin_overview, admin_user_count, create_user, delete_user, get_user,
+            update_user,
         },
     },
     db::models::User,
@@ -53,7 +53,8 @@ pub async fn users(
 ) -> Markup {
     match admin_overview(&state) {
         Ok(overview) => {
-            let page_notice = users_notice(&query, admin_user.is_bootstrap, overview.admin_users == 0);
+            let page_notice =
+                users_notice(&query, admin_user.is_bootstrap, overview.admin_users == 0);
             let notice = page_notice.as_ref().map(|(tone, message)| PageNotice {
                 tone: *tone,
                 message,
@@ -176,7 +177,8 @@ pub async fn users(
 }
 
 pub async fn user_create(admin_user: AdminUser, State(state): State<AppState>) -> Markup {
-    let bootstrap_required = admin_user.is_bootstrap && admin_user_count(&state).unwrap_or_default() == 0;
+    let bootstrap_required =
+        admin_user.is_bootstrap && admin_user_count(&state).unwrap_or_default() == 0;
     let form = UserFormInput::new(bootstrap_required);
 
     render_user_form(
@@ -199,15 +201,7 @@ pub async fn user_edit(
         Ok(Some(user)) => {
             let title = format!("Edit User: {}", user.username);
             let form = UserFormInput::from_user(&user);
-            render_user_form(
-                &admin_user,
-                &title,
-                false,
-                Some(id),
-                &form,
-                false,
-                None,
-            )
+            render_user_form(&admin_user, &title, false, Some(id), &form, false, None)
         }
         Ok(None) => layout(
             "Edit User",
@@ -233,7 +227,8 @@ pub async fn user_create_post(
     State(state): State<AppState>,
     Form(form): Form<UserFormInput>,
 ) -> Response {
-    let bootstrap_required = admin_user.is_bootstrap && admin_user_count(&state).unwrap_or_default() == 0;
+    let bootstrap_required =
+        admin_user.is_bootstrap && admin_user_count(&state).unwrap_or_default() == 0;
 
     let payload = match form.to_payload(true, bootstrap_required) {
         Ok(payload) => payload,
@@ -603,7 +598,10 @@ fn users_notice(
     if let Some(error) = query.error.as_deref() {
         return match error {
             "user-not-found" => Some((NoticeTone::Error, "That user could not be found.")),
-            "user-delete-failed" => Some((NoticeTone::Error, "SoundSonic could not delete that user. Check the admin logs for details.")),
+            "user-delete-failed" => Some((
+                NoticeTone::Error,
+                "SoundSonic could not delete that user. Check the admin logs for details.",
+            )),
             _ => Some((NoticeTone::Error, "The requested user action failed.")),
         };
     }
@@ -706,7 +704,14 @@ fn yes_no(value: bool) -> &'static str {
     if value { "Enabled" } else { "Disabled" }
 }
 
-fn toggle(title: &str, description: &str, name: &str, checked: bool, icon: &str, tone: &str) -> Markup {
+fn toggle(
+    title: &str,
+    description: &str,
+    name: &str,
+    checked: bool,
+    icon: &str,
+    tone: &str,
+) -> Markup {
     let accent_classes = match tone {
         "amber" => "peer-checked:bg-amber-500 peer-checked:border-amber-400",
         "sky" => "peer-checked:bg-sky-500 peer-checked:border-sky-400",

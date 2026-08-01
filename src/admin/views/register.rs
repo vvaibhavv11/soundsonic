@@ -27,14 +27,13 @@ pub async fn register_form(State(state): State<AppState>) -> Response {
         Ok(settings) if settings.allowPublicRegistration => {
             render_register_form(None, None).into_response()
         }
-        Ok(_) => {
-            render_register_form(Some("Public registration is currently disabled by the administrator."), None)
-                .into_response()
-        }
-        Err(_) => {
-            render_register_form(Some("Could not verify registration settings."), None)
-                .into_response()
-        }
+        Ok(_) => render_register_form(
+            Some("Public registration is currently disabled by the administrator."),
+            None,
+        )
+        .into_response(),
+        Err(_) => render_register_form(Some("Could not verify registration settings."), None)
+            .into_response(),
     }
 }
 
@@ -49,14 +48,14 @@ pub async fn register_post(
                 Some("Public registration is currently disabled by the administrator."),
                 Some(&form),
             )
-            .into_response()
+            .into_response();
         }
         Err(_) => {
             return render_register_form(
                 Some("Could not verify registration settings."),
                 Some(&form),
             )
-            .into_response()
+            .into_response();
         }
     };
 
@@ -70,18 +69,11 @@ pub async fn register_post(
         return render_register_form(Some("Password is required."), Some(&form)).into_response();
     }
     if form.password.len() < 4 {
-        return render_register_form(
-            Some("Password must be at least 4 characters."),
-            Some(&form),
-        )
-        .into_response();
+        return render_register_form(Some("Password must be at least 4 characters."), Some(&form))
+            .into_response();
     }
     if form.password != form.password_confirm {
-        return render_register_form(
-            Some("Passwords do not match."),
-            Some(&form),
-        )
-        .into_response();
+        return render_register_form(Some("Passwords do not match."), Some(&form)).into_response();
     }
 
     let payload = AdminUserPayload {
@@ -107,13 +99,14 @@ pub async fn register_post(
         Ok(user) => {
             state.record_event(
                 AdminEventLevel::Info,
-                format!("New user '{}' registered via the public signup form.", user.username),
+                format!(
+                    "New user '{}' registered via the public signup form.",
+                    user.username
+                ),
             );
             Redirect::to("/admin/login?registered=1").into_response()
         }
-        Err(error) => {
-            render_register_form(Some(&error), Some(&form)).into_response()
-        }
+        Err(error) => render_register_form(Some(&error), Some(&form)).into_response(),
     }
 }
 

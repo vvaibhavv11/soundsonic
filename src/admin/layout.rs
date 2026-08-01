@@ -73,7 +73,7 @@ pub fn layout(
                     "##))
                 }
             }
-            body class="min-h-screen flex overflow-hidden antialiased selection:bg-primary-500 selection:text-white" {
+            body class="h-screen flex overflow-hidden antialiased selection:bg-primary-500 selection:text-white" {
                 aside class="w-64 glass flex flex-col z-20 flex-shrink-0" {
                     div class="h-16 flex items-center px-6 font-bold text-xl tracking-tight border-b border-white/10 gap-2 text-white" {
                         i class="ph-fill ph-waves text-primary-500 text-2xl" {}

@@ -1,4 +1,6 @@
-use diesel::{ExpressionMethods, OptionalExtension, QueryDsl, QueryableByName, RunQueryDsl, sql_types::Text};
+use diesel::{
+    ExpressionMethods, OptionalExtension, QueryDsl, QueryableByName, RunQueryDsl, sql_types::Text,
+};
 
 use crate::{
     db::models::{AppSettings, MediaFolder, NewMediaFolder, NewUser, User},
@@ -192,11 +194,17 @@ pub fn update_user(
     };
 
     if existing_user.username == actor_username && payload.username != existing_user.username {
-        return Err("Rename the current administrator account after signing in with a different admin.".to_string());
+        return Err(
+            "Rename the current administrator account after signing in with a different admin."
+                .to_string(),
+        );
     }
 
     if existing_user.username == actor_username && !payload.admin_role {
-        return Err("The currently signed-in administrator cannot remove their own admin access.".to_string());
+        return Err(
+            "The currently signed-in administrator cannot remove their own admin access."
+                .to_string(),
+        );
     }
 
     if existing_user.adminRole && !payload.admin_role && admin_user_count(state)? <= 1 {
@@ -256,7 +264,10 @@ pub fn delete_user(state: &AppState, user_id: i32, actor_username: &str) -> Resu
     };
 
     if user.username == actor_username {
-        return Err("Delete the current administrator account after signing in with a different admin.".to_string());
+        return Err(
+            "Delete the current administrator account after signing in with a different admin."
+                .to_string(),
+        );
     }
 
     if user.adminRole && admin_user_count(state)? <= 1 {
@@ -430,8 +441,7 @@ pub fn update_playback_settings(
         .set((
             app_settings::transcodingEnabled.eq(payload.transcoding_enabled),
             app_settings::defaultMaxBitrate.eq(payload.default_max_bitrate),
-            app_settings::preferredTranscodeFormat
-                .eq(payload.preferred_transcode_format.trim()),
+            app_settings::preferredTranscodeFormat.eq(payload.preferred_transcode_format.trim()),
             app_settings::strictApiMode.eq(payload.strict_api_mode),
             app_settings::reportedApiVersion.eq(payload.reported_api_version.trim()),
         ))
@@ -468,7 +478,9 @@ fn ensure_unique_user_fields(
     username: &str,
     email: &str,
 ) -> Result<(), String> {
-    let mut username_query = users::table.into_boxed().filter(users::username.eq(username));
+    let mut username_query = users::table
+        .into_boxed()
+        .filter(users::username.eq(username));
     if let Some(current_user_id) = current_user_id {
         username_query = username_query.filter(users::id.ne(current_user_id));
     }
