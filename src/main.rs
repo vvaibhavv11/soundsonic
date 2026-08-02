@@ -7,18 +7,19 @@ mod types;
 use axum::Router;
 use diesel::SqliteConnection;
 use diesel::r2d2::{ConnectionManager, Pool};
-use diesel_migrations::{embed_migrations, EmbeddedMigrations, MigrationHarness};
+use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 use dotenvy::dotenv;
 use std::env;
 use std::path::{Path, PathBuf};
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
-use crate::state::AdminEventLevel;
+use crate::admin::routes::admin_router;
+use crate::routes::browsing_router::browsing_routes;
 use crate::routes::system_router::system_routers;
 use crate::routes::user_management_router::user_management_routs;
+use crate::state::AdminEventLevel;
 use crate::state::AppState;
-use crate::admin::routes::admin_router;
 
 pub const MIGRATIONS: EmbeddedMigrations = embed_migrations!("migrations");
 
@@ -44,9 +45,7 @@ async fn main() {
             });
         let dir = data_home.join("soundsonic");
         let _ = std::fs::create_dir_all(&dir);
-        dir.join("soundsonic.db")
-            .to_string_lossy()
-            .to_string()
+        dir.join("soundsonic.db").to_string_lossy().to_string()
     });
 
     if let Some(parent) = Path::new(&database_url).parent() {
@@ -72,7 +71,12 @@ async fn main() {
         .with(tracing_subscriber::fmt::layer())
         .init();
     let app = Router::new()
-        .nest("/rest", system_routers().merge(user_management_routs()))
+        .nest(
+            "/rest",
+            system_routers()
+                .merge(user_management_routs())
+                .merge(browsing_routes()),
+        )
         .nest("/admin", admin_router())
         .layer(TraceLayer::new_for_http())
         .with_state(state);

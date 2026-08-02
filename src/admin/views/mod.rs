@@ -1,10 +1,11 @@
 pub mod about;
-pub mod login;
 pub mod clients;
 pub mod dashboard;
 pub mod jobs;
 pub mod library;
+pub mod login;
 pub mod logs;
 pub mod playback;
+pub mod register;
 pub mod settings;
 pub mod users;

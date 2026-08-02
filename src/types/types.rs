@@ -9,6 +9,11 @@ use serde::{Deserialize, Serialize};
 use crate::{
     schema::users,
     state::AppState,
+    types::browsing::{
+        AlbumInfo2Body, AlbumInfoBody, AlbumWithSongs, ArtistInfo2Body, ArtistInfoBody,
+        ArtistWithAlbums, ArtistsBody, DirectoryBody, GenresBody, IndexesBody, MusicFoldersBody,
+        NowPlayingBody, SimilarSongs2Body, SimilarSongsBody, SongBody, TopSongsBody,
+    },
     types::system::{LicenseBody, LicenseResponse, OpenSubSonicExtension, OpenSubSonicExtensions},
 };
 
@@ -84,43 +89,53 @@ impl FromRequestParts<AppState> for OpenSubsonicAuth {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
+        let err = |code: OpenSubsonicErrorCode,
+                   status: StatusCode|
+         -> (StatusCode, Json<OpenSubSonicResponses>) {
+            (
+                status,
+                Json(OpenSubSonicResponses::open_subsonic_response_error(code)),
+            )
+        };
+
         // ---- 1. Parse query safely ----
         let Query(query) = Query::<OpenSubsonicBaseQuery>::from_request_parts(parts, state)
             .await
             .map_err(|_| {
-                (
+                err(
+                    OpenSubsonicErrorCode::MissingParameter,
                     StatusCode::BAD_REQUEST,
-                    Json(OpenSubSonicResponses::open_subsonic_response_error(
-                        OpenSubsonicErrorCode::MissingParameter,
-                    )),
                 )
             })?;
 
-        // ---- 2. Require token + salt ----
-        let (token, salt) = match (query.t.as_ref(), query.s.as_ref()) {
-            (Some(t), Some(s)) => (t, s),
-            _ => {
-                return Err((
-                    StatusCode::BAD_REQUEST,
-                    Json(OpenSubSonicResponses::open_subsonic_response_error(
-                        OpenSubsonicErrorCode::AuthMechanismNotSupported,
-                    )),
-                ));
-            }
-        };
+        // ---- 2. Determine auth method ----
+        let has_token_salt = query.t.is_some() && query.s.is_some();
+        let has_password = query.p.is_some();
+
+        if has_token_salt && has_password {
+            return Err(err(
+                OpenSubsonicErrorCode::ConflictingAuthMechanisms,
+                StatusCode::BAD_REQUEST,
+            ));
+        }
+
+        if !has_token_salt && !has_password {
+            return Err(err(
+                OpenSubsonicErrorCode::MissingParameter,
+                StatusCode::BAD_REQUEST,
+            ));
+        }
 
         // ---- 3. DB lookup (blocking -> spawn_blocking) ----
         let username = query.u.clone();
         let pool = state.pool.clone();
 
-        let password = tokio::task::spawn_blocking(
+        let stored_password = tokio::task::spawn_blocking(
             move || -> Result<String, (StatusCode, Json<OpenSubSonicResponses>)> {
                 let mut conn = pool.get().map_err(|_| {
-                    (
+                    err(
+                        OpenSubsonicErrorCode::Generic,
                         StatusCode::INTERNAL_SERVER_ERROR,
-                        Json(OpenSubSonicResponses::open_subsonic_response_error(
-                            OpenSubsonicErrorCode::Generic,
-                        )),
                     )
                 })?;
 
@@ -129,34 +144,43 @@ impl FromRequestParts<AppState> for OpenSubsonicAuth {
                     .filter(users::username.eq(username))
                     .first::<String>(&mut conn)
                     .map_err(|_| {
-                        (
+                        err(
+                            OpenSubsonicErrorCode::WrongUsernameOrPassword,
                             StatusCode::UNAUTHORIZED,
-                            Json(OpenSubSonicResponses::open_subsonic_response_error(
-                                OpenSubsonicErrorCode::WrongUsernameOrPassword,
-                            )),
                         )
                     })
             },
         )
         .await
         .map_err(|_| {
-            (
+            err(
+                OpenSubsonicErrorCode::Generic,
                 StatusCode::INTERNAL_SERVER_ERROR,
-                Json(OpenSubSonicResponses::open_subsonic_response_error(
-                    OpenSubsonicErrorCode::Generic,
-                )),
             )
         })??;
 
-        // ---- 4. verify token ----
-        let expected_token = format!("{:x}", md5::compute(format!("{}{}", password, salt)));
+        // ---- 4. Verify credentials ----
+        let authenticated = if has_token_salt {
+            let token = query.t.as_ref().unwrap();
+            let salt = query.s.as_ref().unwrap();
+            let expected = format!("{:x}", md5::compute(format!("{}{}", stored_password, salt)));
+            expected == *token
+        } else {
+            let supplied = query.p.as_ref().unwrap();
+            if let Some(hex) = supplied.strip_prefix("enc:") {
+                match decode_hex_password(hex) {
+                    Some(decoded) => decoded == stored_password,
+                    None => false,
+                }
+            } else {
+                *supplied == stored_password
+            }
+        };
 
-        if &expected_token != token {
-            return Err((
+        if !authenticated {
+            return Err(err(
+                OpenSubsonicErrorCode::WrongUsernameOrPassword,
                 StatusCode::UNAUTHORIZED,
-                Json(OpenSubSonicResponses::open_subsonic_response_error(
-                    OpenSubsonicErrorCode::NotAuthorized,
-                )),
             ));
         }
 
@@ -214,6 +238,70 @@ pub enum OpenSubSonicResponses {
     License {
         #[serde(rename = "subsonic-response")]
         subsonic_response: BaseResponse<LicenseResponse>,
+    },
+    MusicFolders {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<MusicFoldersBody>,
+    },
+    Indexes {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<IndexesBody>,
+    },
+    Directory {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<DirectoryBody>,
+    },
+    Artists {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<ArtistsBody>,
+    },
+    ArtistDetail {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<ArtistWithAlbums>,
+    },
+    ArtistInfo {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<ArtistInfoBody>,
+    },
+    ArtistInfo2 {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<ArtistInfo2Body>,
+    },
+    AlbumDetail {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<AlbumWithSongs>,
+    },
+    AlbumInfo {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<AlbumInfoBody>,
+    },
+    AlbumInfo2 {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<AlbumInfo2Body>,
+    },
+    GenresList {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<GenresBody>,
+    },
+    SongDetail {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<SongBody>,
+    },
+    TopSongs {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<TopSongsBody>,
+    },
+    SimilarSongs {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<SimilarSongsBody>,
+    },
+    SimilarSongs2 {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<SimilarSongs2Body>,
+    },
+    NowPlaying {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<NowPlayingBody>,
     },
 }
 
@@ -307,4 +395,111 @@ impl OpenSubSonicResponses {
             })),
         }
     }
+
+    pub fn music_folders_response(body: MusicFoldersBody) -> Self {
+        Self::MusicFolders {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn indexes_response(body: IndexesBody) -> Self {
+        Self::Indexes {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn directory_response(body: DirectoryBody) -> Self {
+        Self::Directory {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn artists_response(body: ArtistsBody) -> Self {
+        Self::Artists {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn artist_response(body: ArtistWithAlbums) -> Self {
+        Self::ArtistDetail {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn artist_info_response(body: ArtistInfoBody) -> Self {
+        Self::ArtistInfo {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn artist_info2_response(body: ArtistInfo2Body) -> Self {
+        Self::ArtistInfo2 {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn album_response(body: AlbumWithSongs) -> Self {
+        Self::AlbumDetail {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn album_info_response(body: AlbumInfoBody) -> Self {
+        Self::AlbumInfo {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn album_info2_response(body: AlbumInfo2Body) -> Self {
+        Self::AlbumInfo2 {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn genres_response(body: GenresBody) -> Self {
+        Self::GenresList {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn song_response(body: SongBody) -> Self {
+        Self::SongDetail {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn top_songs_response(body: TopSongsBody) -> Self {
+        Self::TopSongs {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn similar_songs_response(body: SimilarSongsBody) -> Self {
+        Self::SimilarSongs {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn similar_songs2_response(body: SimilarSongs2Body) -> Self {
+        Self::SimilarSongs2 {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn now_playing_response(body: NowPlayingBody) -> Self {
+        Self::NowPlaying {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+}
+
+fn decode_hex_password(hex: &str) -> Option<String> {
+    if hex.len() % 2 != 0 {
+        return None;
+    }
+    let bytes: Option<Vec<u8>> = (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).ok())
+        .collect();
+    bytes.and_then(|b| String::from_utf8(b).ok())
 }

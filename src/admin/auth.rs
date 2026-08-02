@@ -151,7 +151,10 @@ pub fn authenticate_login(
         state.insert_session(session.clone());
         state.record_event(
             AdminEventLevel::Info,
-            format!("Administrator '{}' signed in to the admin panel.", user.username),
+            format!(
+                "Administrator '{}' signed in to the admin panel.",
+                user.username
+            ),
         );
 
         return Ok(LoginOutcome::Authenticated(AdminUser {
@@ -185,7 +188,10 @@ pub fn remove_session(state: &AppState, token: &str) {
     if let Some(session) = state.remove_session(token) {
         state.record_event(
             AdminEventLevel::Info,
-            format!("Administrator '{}' signed out of the admin panel.", session.username),
+            format!(
+                "Administrator '{}' signed out of the admin panel.",
+                session.username
+            ),
         );
     }
 }
@@ -212,7 +218,10 @@ fn new_session(username: &str, email: &str, is_bootstrap: bool) -> AdminSession 
 }
 
 fn session_cookie(parts: &Parts) -> Option<String> {
-    parse_cookie(parts.headers.get(COOKIE)?.to_str().ok()?, ADMIN_SESSION_COOKIE)
+    parse_cookie(
+        parts.headers.get(COOKIE)?.to_str().ok()?,
+        ADMIN_SESSION_COOKIE,
+    )
 }
 
 fn parse_cookie(cookie_header: &str, target_key: &str) -> Option<String> {

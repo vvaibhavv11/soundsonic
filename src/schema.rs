@@ -1,3 +1,29 @@
+// @generated automatically by Diesel CLI.
+
+diesel::table! {
+    albums (id) {
+        id -> Integer,
+        name -> Text,
+        sortName -> Text,
+        artistId -> Integer,
+        artistName -> Text,
+        coverArt -> Text,
+        year -> Nullable<Integer>,
+        genre -> Text,
+        duration -> Integer,
+        songCount -> Integer,
+        playCount -> Integer,
+        musicBrainzId -> Text,
+        notes -> Text,
+        smallImageUrl -> Text,
+        mediumImageUrl -> Text,
+        largeImageUrl -> Text,
+        lastFmUrl -> Text,
+        mediaFolderId -> Integer,
+        createdAt -> Text,
+    }
+}
+
 diesel::table! {
     app_settings (id) {
         id -> Integer,
@@ -18,6 +44,31 @@ diesel::table! {
 }
 
 diesel::table! {
+    artists (id) {
+        id -> Integer,
+        name -> Text,
+        sortName -> Text,
+        coverArt -> Text,
+        artistImageUrl -> Text,
+        biography -> Text,
+        musicBrainzId -> Text,
+        smallImageUrl -> Text,
+        mediumImageUrl -> Text,
+        largeImageUrl -> Text,
+        lastFmUrl -> Text,
+        mediaFolderId -> Integer,
+        createdAt -> Text,
+    }
+}
+
+diesel::table! {
+    genres (id) {
+        id -> Integer,
+        name -> Text,
+    }
+}
+
+diesel::table! {
     media_folders (id) {
         id -> Integer,
         path -> Text,
@@ -25,7 +76,33 @@ diesel::table! {
     }
 }
 
-// @generated automatically by Diesel CLI.
+diesel::table! {
+    songs (id) {
+        id -> Integer,
+        title -> Text,
+        albumId -> Integer,
+        artistId -> Integer,
+        artistName -> Text,
+        albumName -> Text,
+        coverArt -> Text,
+        track -> Nullable<Integer>,
+        discNumber -> Nullable<Integer>,
+        year -> Nullable<Integer>,
+        genre -> Text,
+        duration -> Integer,
+        bitRate -> Integer,
+        bitDepth -> Nullable<Integer>,
+        samplingRate -> Nullable<Integer>,
+        channelCount -> Nullable<Integer>,
+        size -> Integer,
+        contentType -> Text,
+        suffix -> Text,
+        path -> Text,
+        playCount -> Integer,
+        mediaFolderId -> Integer,
+        createdAt -> Text,
+    }
+}
 
 diesel::table! {
     user_music_folders (user_id, music_folder_id) {
@@ -56,6 +133,21 @@ diesel::table! {
     }
 }
 
+diesel::joinable!(albums -> artists (artistId));
+diesel::joinable!(albums -> media_folders (mediaFolderId));
+diesel::joinable!(artists -> media_folders (mediaFolderId));
+diesel::joinable!(songs -> albums (albumId));
+diesel::joinable!(songs -> artists (artistId));
+diesel::joinable!(songs -> media_folders (mediaFolderId));
 diesel::joinable!(user_music_folders -> users (user_id));
 
-diesel::allow_tables_to_appear_in_same_query!(app_settings, media_folders, user_music_folders, users,);
+diesel::allow_tables_to_appear_in_same_query!(
+    albums,
+    app_settings,
+    artists,
+    genres,
+    media_folders,
+    songs,
+    user_music_folders,
+    users,
+);

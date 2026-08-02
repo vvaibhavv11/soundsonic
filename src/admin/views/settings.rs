@@ -43,7 +43,9 @@ pub async fn settings(
             let form = SettingsForm {
                 public_server_url: settings.publicServerUrl,
                 trust_proxy_headers: settings.trustProxyHeaders.then_some("on".to_string()),
-                allow_public_registration: settings.allowPublicRegistration.then_some("on".to_string()),
+                allow_public_registration: settings
+                    .allowPublicRegistration
+                    .then_some("on".to_string()),
                 session_timeout_days: settings.sessionTimeoutDays,
                 failed_login_threshold: settings.failedLoginThreshold,
                 lockout_duration_minutes: settings.lockoutDurationMinutes,
@@ -95,7 +97,10 @@ pub async fn settings_save(
         Ok(_) => {
             state.record_event(
                 AdminEventLevel::Info,
-                format!("Administrator '{}' updated general settings.", admin_user.username),
+                format!(
+                    "Administrator '{}' updated general settings.",
+                    admin_user.username
+                ),
             );
             Redirect::to("/admin/settings?status=settings-saved").into_response()
         }

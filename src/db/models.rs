@@ -1,4 +1,6 @@
-use crate::schema::{app_settings, media_folders, user_music_folders, users};
+use crate::schema::{
+    albums, app_settings, artists, genres, media_folders, songs, user_music_folders, users,
+};
 use diesel::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -93,4 +95,131 @@ pub struct MediaFolder {
 pub struct NewMediaFolder {
     pub path: String,
     pub scanMode: String,
+}
+
+#[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
+#[diesel(table_name = artists)]
+#[derive(Serialize, Deserialize)]
+pub struct Artist {
+    pub id: i32,
+    pub name: String,
+    pub sortName: String,
+    pub coverArt: String,
+    pub artistImageUrl: String,
+    pub biography: String,
+    pub musicBrainzId: String,
+    pub smallImageUrl: String,
+    pub mediumImageUrl: String,
+    pub largeImageUrl: String,
+    pub lastFmUrl: String,
+    pub mediaFolderId: i32,
+    pub createdAt: String,
+}
+
+#[derive(Debug, Clone, Insertable)]
+#[diesel(table_name = artists)]
+#[diesel(treat_none_as_default_value = true)]
+pub struct NewArtist {
+    pub name: String,
+    pub mediaFolderId: i32,
+    pub sortName: Option<String>,
+}
+
+#[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
+#[diesel(table_name = albums)]
+#[derive(Serialize, Deserialize)]
+pub struct Album {
+    pub id: i32,
+    pub name: String,
+    pub sortName: String,
+    pub artistId: i32,
+    pub artistName: String,
+    pub coverArt: String,
+    pub year: Option<i32>,
+    pub genre: String,
+    pub duration: i32,
+    pub songCount: i32,
+    pub playCount: i32,
+    pub musicBrainzId: String,
+    pub notes: String,
+    pub smallImageUrl: String,
+    pub mediumImageUrl: String,
+    pub largeImageUrl: String,
+    pub lastFmUrl: String,
+    pub mediaFolderId: i32,
+    pub createdAt: String,
+}
+
+#[derive(Debug, Clone, Insertable)]
+#[diesel(table_name = albums)]
+#[diesel(treat_none_as_default_value = true)]
+pub struct NewAlbum {
+    pub name: String,
+    pub artistId: i32,
+    pub mediaFolderId: i32,
+    pub artistName: Option<String>,
+    pub year: Option<i32>,
+    pub genre: Option<String>,
+}
+
+#[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
+#[diesel(table_name = songs)]
+#[derive(Serialize, Deserialize)]
+pub struct Song {
+    pub id: i32,
+    pub title: String,
+    pub albumId: i32,
+    pub artistId: i32,
+    pub artistName: String,
+    pub albumName: String,
+    pub coverArt: String,
+    pub track: Option<i32>,
+    pub discNumber: Option<i32>,
+    pub year: Option<i32>,
+    pub genre: String,
+    pub duration: i32,
+    pub bitRate: i32,
+    pub bitDepth: Option<i32>,
+    pub samplingRate: Option<i32>,
+    pub channelCount: Option<i32>,
+    pub size: i32,
+    pub contentType: String,
+    pub suffix: String,
+    pub path: String,
+    pub playCount: i32,
+    pub mediaFolderId: i32,
+    pub createdAt: String,
+}
+
+#[derive(Debug, Clone, Insertable)]
+#[diesel(table_name = songs)]
+#[diesel(treat_none_as_default_value = true)]
+pub struct NewSong {
+    pub title: String,
+    pub albumId: i32,
+    pub artistId: i32,
+    pub mediaFolderId: i32,
+    pub path: String,
+    pub suffix: String,
+    pub contentType: String,
+    pub artistName: Option<String>,
+    pub albumName: Option<String>,
+    pub track: Option<i32>,
+    pub discNumber: Option<i32>,
+    pub year: Option<i32>,
+    pub genre: Option<String>,
+    pub duration: Option<i32>,
+    pub bitRate: Option<i32>,
+    pub bitDepth: Option<i32>,
+    pub samplingRate: Option<i32>,
+    pub channelCount: Option<i32>,
+    pub size: Option<i32>,
+}
+
+#[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
+#[diesel(table_name = genres)]
+#[derive(Serialize, Deserialize)]
+pub struct Genre {
+    pub id: i32,
+    pub name: String,
 }

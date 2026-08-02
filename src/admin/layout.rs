@@ -73,7 +73,7 @@ pub fn layout(
                     "##))
                 }
             }
-            body class="min-h-screen flex overflow-hidden antialiased selection:bg-primary-500 selection:text-white" {
+            body class="h-screen flex overflow-hidden antialiased selection:bg-primary-500 selection:text-white" {
                 aside class="w-64 glass flex flex-col z-20 flex-shrink-0" {
                     div class="h-16 flex items-center px-6 font-bold text-xl tracking-tight border-b border-white/10 gap-2 text-white" {
                         i class="ph-fill ph-waves text-primary-500 text-2xl" {}
@@ -119,7 +119,7 @@ pub fn layout(
                     }
                 }
 
-                main class="flex-1 flex flex-col min-w-0 overflow-hidden relative" {
+                main class="flex-1 flex flex-col min-w-0 overflow-y-auto relative" {
                     div class="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] rounded-full bg-primary-900/20 blur-[120px] pointer-events-none" {}
                     div class="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] rounded-full bg-blue-900/10 blur-[120px] pointer-events-none" {}
 
@@ -139,7 +139,7 @@ pub fn layout(
                             }
                         }
                     }
-                    div class="flex-1 overflow-y-auto p-8 z-10" {
+                    div class="flex-1 p-8 z-10" {
                         div class="max-w-7xl mx-auto space-y-6" {
                             @if let Some(notice) = notice {
                                 (notice_banner(notice))
