@@ -405,3 +405,217 @@ pub struct NowPlayingContent {
 pub struct NowPlayingBody {
     pub now_playing: NowPlayingContent,
 }
+
+// ---------- getScanStatus ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanStatusContent {
+    pub scanning: bool,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanStatusBody {
+    pub scan_status: ScanStatusContent,
+}
+
+// ---------- search2 ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResult2Content {
+    #[serde(default)]
+    pub artist: Vec<Child>,
+    #[serde(default)]
+    pub album: Vec<Child>,
+    #[serde(default)]
+    pub song: Vec<Child>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResult2Body {
+    pub search_result2: SearchResult2Content,
+}
+
+// ---------- search3 ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResult3Content {
+    #[serde(default)]
+    pub artist: Vec<ArtistID3>,
+    #[serde(default)]
+    pub album: Vec<AlbumID3>,
+    #[serde(default)]
+    pub song: Vec<Child>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResult3Body {
+    pub search_result3: SearchResult3Content,
+}
+
+// ---------- getRandomSongs ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RandomSongsContent {
+    pub song: Vec<Child>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RandomSongsBody {
+    pub random_songs: RandomSongsContent,
+}
+
+// ---------- getSongsByGenre ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SongsByGenreContent {
+    pub song: Vec<Child>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SongsByGenreBody {
+    pub songs_by_genre: SongsByGenreContent,
+}
+
+// ---------- getStarred ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StarredContent {
+    #[serde(default)]
+    pub artist: Vec<Child>,
+    #[serde(default)]
+    pub album: Vec<Child>,
+    #[serde(default)]
+    pub song: Vec<Child>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StarredBody {
+    pub starred: StarredContent,
+}
+
+// ---------- getStarred2 ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Starred2Content {
+    #[serde(default)]
+    pub artist: Vec<ArtistID3>,
+    #[serde(default)]
+    pub album: Vec<AlbumID3>,
+    #[serde(default)]
+    pub song: Vec<Child>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Starred2Body {
+    pub starred2: Starred2Content,
+}
+
+// ---------- getPlaylists ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistEntry {
+    pub id: String,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub public: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub song_count: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changed: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cover_art: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistsContent {
+    pub playlist: Vec<PlaylistEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistsBody {
+    pub playlists: PlaylistsContent,
+}
+
+// ---------- getPlaylist ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistContent {
+    #[serde(flatten)]
+    pub entry: PlaylistEntry,
+    #[serde(default)]
+    pub song: Vec<Child>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistBody {
+    pub playlist: PlaylistContent,
+}
+
+// ---------- getUser / getUsers ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserEntry {
+    pub username: String,
+    pub email: String,
+    pub scrobbling_enabled: bool,
+    pub admin_role: bool,
+    pub settings_role: bool,
+    pub download_role: bool,
+    pub upload_role: bool,
+    pub playlist_role: bool,
+    pub cover_art_role: bool,
+    pub comment_role: bool,
+    pub podcast_role: bool,
+    pub stream_role: bool,
+    pub jukebox_role: bool,
+    pub share_role: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub folder: Vec<i32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserBody {
+    pub user: UserEntry,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsersContent {
+    pub user: Vec<UserEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsersBody {
+    pub users: UsersContent,
+}

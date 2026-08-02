@@ -1,6 +1,7 @@
 mod admin;
 mod db;
 mod routes;
+mod scanner;
 mod schema;
 mod state;
 mod types;
@@ -15,7 +16,13 @@ use tower_http::trace::TraceLayer;
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
 use crate::admin::routes::admin_router;
+use crate::routes::annotation_router::annotation_routes;
 use crate::routes::browsing_router::browsing_routes;
+use crate::routes::lists_router::lists_routes;
+use crate::routes::media_retrieval_router::media_retrieval_routes;
+use crate::routes::playlist_router::playlist_routes;
+use crate::routes::scanning_router::scanning_routes;
+use crate::routes::search_router::search_routes;
 use crate::routes::system_router::system_routers;
 use crate::routes::user_management_router::user_management_routs;
 use crate::state::AdminEventLevel;
@@ -75,7 +82,13 @@ async fn main() {
             "/rest",
             system_routers()
                 .merge(user_management_routs())
-                .merge(browsing_routes()),
+                .merge(browsing_routes())
+                .merge(media_retrieval_routes())
+                .merge(scanning_routes())
+                .merge(search_routes())
+                .merge(lists_routes())
+                .merge(annotation_routes())
+                .merge(playlist_routes()),
         )
         .nest("/admin", admin_router())
         .layer(TraceLayer::new_for_http())

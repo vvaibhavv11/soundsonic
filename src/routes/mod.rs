@@ -1,3 +1,9 @@
+pub mod annotation_router;
 pub mod browsing_router;
+pub mod lists_router;
+pub mod media_retrieval_router;
+pub mod playlist_router;
+pub mod scanning_router;
+pub mod search_router;
 pub mod system_router;
 pub mod user_management_router;

@@ -12,7 +12,9 @@ use crate::{
     types::browsing::{
         AlbumInfo2Body, AlbumInfoBody, AlbumWithSongs, ArtistInfo2Body, ArtistInfoBody,
         ArtistWithAlbums, ArtistsBody, DirectoryBody, GenresBody, IndexesBody, MusicFoldersBody,
-        NowPlayingBody, SimilarSongs2Body, SimilarSongsBody, SongBody, TopSongsBody,
+        NowPlayingBody, PlaylistBody, PlaylistsBody, RandomSongsBody, ScanStatusBody,
+        SearchResult2Body, SearchResult3Body, SimilarSongs2Body, SimilarSongsBody, SongBody,
+        SongsByGenreBody, Starred2Body, StarredBody, TopSongsBody, UserBody, UsersBody,
     },
     types::system::{LicenseBody, LicenseResponse, OpenSubSonicExtension, OpenSubSonicExtensions},
 };
@@ -303,6 +305,50 @@ pub enum OpenSubSonicResponses {
         #[serde(rename = "subsonic-response")]
         subsonic_response: BaseResponse<NowPlayingBody>,
     },
+    ScanStatus {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<ScanStatusBody>,
+    },
+    SearchResult2 {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<SearchResult2Body>,
+    },
+    SearchResult3 {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<SearchResult3Body>,
+    },
+    RandomSongs {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<RandomSongsBody>,
+    },
+    SongsByGenre {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<SongsByGenreBody>,
+    },
+    Starred {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<StarredBody>,
+    },
+    Starred2 {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<Starred2Body>,
+    },
+    Playlists {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<PlaylistsBody>,
+    },
+    PlaylistDetail {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<PlaylistBody>,
+    },
+    UserDetail {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<UserBody>,
+    },
+    UsersList {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<UsersBody>,
+    },
 }
 
 impl OpenSubSonicResponses {
@@ -488,6 +534,72 @@ impl OpenSubSonicResponses {
 
     pub fn now_playing_response(body: NowPlayingBody) -> Self {
         Self::NowPlaying {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn scan_status_response(body: ScanStatusBody) -> Self {
+        Self::ScanStatus {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn search_result2_response(body: SearchResult2Body) -> Self {
+        Self::SearchResult2 {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn search_result3_response(body: SearchResult3Body) -> Self {
+        Self::SearchResult3 {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn random_songs_response(body: RandomSongsBody) -> Self {
+        Self::RandomSongs {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn songs_by_genre_response(body: SongsByGenreBody) -> Self {
+        Self::SongsByGenre {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn starred_response(body: StarredBody) -> Self {
+        Self::Starred {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn starred2_response(body: Starred2Body) -> Self {
+        Self::Starred2 {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn playlists_response(body: PlaylistsBody) -> Self {
+        Self::Playlists {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn playlist_response(body: PlaylistBody) -> Self {
+        Self::PlaylistDetail {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn user_response(body: UserBody) -> Self {
+        Self::UserDetail {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn users_response(body: UsersBody) -> Self {
+        Self::UsersList {
             subsonic_response: Self::base_response(Some(body)),
         }
     }
