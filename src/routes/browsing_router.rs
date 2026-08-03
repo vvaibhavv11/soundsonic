@@ -13,6 +13,7 @@ use serde::Deserialize;
 
 use crate::{
     db::models::{Album, Artist, Song},
+    routes::OpenSubsonicRouterExt,
     schema::{albums, artists, media_folders, songs},
     state::AppState,
     types::{
@@ -33,49 +34,37 @@ use crate::{
 
 pub fn browsing_routes() -> Router<AppState> {
     Router::new()
-        .route(
-            "/getMusicFolders.view",
+        .open_route(
+            "/getMusicFolders",
             get(get_music_folders).post(get_music_folders),
         )
-        .route("/getIndexes.view", get(get_indexes).post(get_indexes))
-        .route(
-            "/getMusicDirectory.view",
+        .open_route("/getIndexes", get(get_indexes).post(get_indexes))
+        .open_route(
+            "/getMusicDirectory",
             get(get_music_directory).post(get_music_directory),
         )
-        .route("/getArtists.view", get(get_artists).post(get_artists))
-        .route("/getArtist.view", get(get_artist).post(get_artist))
-        .route(
-            "/getArtistInfo.view",
-            get(get_artist_info).post(get_artist_info),
-        )
-        .route(
-            "/getArtistInfo2.view",
+        .open_route("/getArtists", get(get_artists).post(get_artists))
+        .open_route("/getArtist", get(get_artist).post(get_artist))
+        .open_route("/getArtistInfo", get(get_artist_info).post(get_artist_info))
+        .open_route(
+            "/getArtistInfo2",
             get(get_artist_info2).post(get_artist_info2),
         )
-        .route("/getAlbum.view", get(get_album).post(get_album))
-        .route(
-            "/getAlbumInfo.view",
-            get(get_album_info).post(get_album_info),
-        )
-        .route(
-            "/getAlbumInfo2.view",
-            get(get_album_info2).post(get_album_info2),
-        )
-        .route("/getGenres.view", get(get_genres).post(get_genres))
-        .route("/getSong.view", get(get_song).post(get_song))
-        .route("/getTopSongs.view", get(get_top_songs).post(get_top_songs))
-        .route(
-            "/getSimilarSongs.view",
+        .open_route("/getAlbum", get(get_album).post(get_album))
+        .open_route("/getAlbumInfo", get(get_album_info).post(get_album_info))
+        .open_route("/getAlbumInfo2", get(get_album_info2).post(get_album_info2))
+        .open_route("/getGenres", get(get_genres).post(get_genres))
+        .open_route("/getSong", get(get_song).post(get_song))
+        .open_route("/getTopSongs", get(get_top_songs).post(get_top_songs))
+        .open_route(
+            "/getSimilarSongs",
             get(get_similar_songs).post(get_similar_songs),
         )
-        .route(
-            "/getSimilarSongs2.view",
+        .open_route(
+            "/getSimilarSongs2",
             get(get_similar_songs2).post(get_similar_songs2),
         )
-        .route(
-            "/getNowPlaying.view",
-            get(get_now_playing).post(get_now_playing),
-        )
+        .open_route("/getNowPlaying", get(get_now_playing).post(get_now_playing))
 }
 
 fn ok(response: OpenSubSonicResponses) -> (StatusCode, Json<OpenSubSonicResponses>) {

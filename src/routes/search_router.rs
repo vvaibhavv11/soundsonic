@@ -8,6 +8,7 @@ use diesel::prelude::*;
 use serde::Deserialize;
 
 use crate::db::models::{Album, Artist, Song};
+use crate::routes::OpenSubsonicRouterExt;
 use crate::schema::{albums, artists, songs};
 use crate::state::AppState;
 use crate::types::browsing::{
@@ -19,8 +20,8 @@ use crate::types::types::{OpenSubSonicResponses, OpenSubsonicAuth, OpenSubsonicE
 
 pub fn search_routes() -> Router<AppState> {
     Router::new()
-        .route("/search2.view", get(search2).post(search2))
-        .route("/search3.view", get(search3).post(search3))
+        .open_route("/search2", get(search2).post(search2))
+        .open_route("/search3", get(search3).post(search3))
 }
 
 #[derive(Deserialize)]

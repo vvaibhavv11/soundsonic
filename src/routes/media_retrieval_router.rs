@@ -11,6 +11,7 @@ use tokio::fs::File;
 use tokio_util::io::ReaderStream;
 
 use crate::db::models::Song;
+use crate::routes::OpenSubsonicRouterExt;
 use crate::scanner::find_cover_art_path;
 use crate::schema::songs;
 use crate::state::AppState;
@@ -19,9 +20,9 @@ use crate::types::types::{OpenSubSonicResponses, OpenSubsonicAuth, OpenSubsonicE
 
 pub fn media_retrieval_routes() -> Router<AppState> {
     Router::new()
-        .route("/stream.view", get(stream).post(stream))
-        .route("/download.view", get(download).post(download))
-        .route("/getCoverArt.view", get(get_cover_art).post(get_cover_art))
+        .open_route("/stream", get(stream).post(stream))
+        .open_route("/download", get(download).post(download))
+        .open_route("/getCoverArt", get(get_cover_art).post(get_cover_art))
 }
 
 #[derive(Deserialize)]

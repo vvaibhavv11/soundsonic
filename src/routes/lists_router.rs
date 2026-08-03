@@ -8,28 +8,28 @@ use diesel::prelude::*;
 use serde::Deserialize;
 
 use crate::db::models::{Album, Artist, Song, StarredItem};
+use crate::routes::OpenSubsonicRouterExt;
 use crate::schema::{albums, artists, songs, starred_items, users};
 use crate::state::AppState;
 use crate::types::browsing::{
     AlbumID3, ArtistID3, Child, RandomSongsBody, RandomSongsContent, SongsByGenreBody,
-    SongsByGenreContent, Starred2Body,
-    Starred2Content, StarredBody, StarredContent,
+    SongsByGenreContent, Starred2Body, Starred2Content, StarredBody, StarredContent,
 };
 use crate::types::subsonic_id::SubsonicId;
 use crate::types::types::{OpenSubSonicResponses, OpenSubsonicAuth, OpenSubsonicErrorCode};
 
 pub fn lists_routes() -> Router<AppState> {
     Router::new()
-        .route(
-            "/getRandomSongs.view",
+        .open_route(
+            "/getRandomSongs",
             get(get_random_songs).post(get_random_songs),
         )
-        .route(
-            "/getSongsByGenre.view",
+        .open_route(
+            "/getSongsByGenre",
             get(get_songs_by_genre).post(get_songs_by_genre),
         )
-        .route("/getStarred.view", get(get_starred).post(get_starred))
-        .route("/getStarred2.view", get(get_starred2).post(get_starred2))
+        .open_route("/getStarred", get(get_starred).post(get_starred))
+        .open_route("/getStarred2", get(get_starred2).post(get_starred2))
 }
 
 #[derive(Deserialize)]

@@ -8,6 +8,7 @@ use diesel::prelude::*;
 use serde::Deserialize;
 
 use crate::db::models::{NewPlaylist, NewPlaylistSong, Playlist, PlaylistSong, Song};
+use crate::routes::OpenSubsonicRouterExt;
 use crate::schema::{playlist_songs, playlists, songs, users};
 use crate::state::AppState;
 use crate::types::browsing::{
@@ -18,18 +19,18 @@ use crate::types::types::{OpenSubSonicResponses, OpenSubsonicAuth, OpenSubsonicE
 
 pub fn playlist_routes() -> Router<AppState> {
     Router::new()
-        .route("/getPlaylists.view", get(get_playlists).post(get_playlists))
-        .route("/getPlaylist.view", get(get_playlist).post(get_playlist))
-        .route(
-            "/createPlaylist.view",
+        .open_route("/getPlaylists", get(get_playlists).post(get_playlists))
+        .open_route("/getPlaylist", get(get_playlist).post(get_playlist))
+        .open_route(
+            "/createPlaylist",
             get(create_playlist).post(create_playlist),
         )
-        .route(
-            "/updatePlaylist.view",
+        .open_route(
+            "/updatePlaylist",
             get(update_playlist).post(update_playlist),
         )
-        .route(
-            "/deletePlaylist.view",
+        .open_route(
+            "/deletePlaylist",
             get(delete_playlist).post(delete_playlist),
         )
 }

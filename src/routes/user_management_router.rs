@@ -1,5 +1,6 @@
 use crate::{
     db::models::{NewUser, User},
+    routes::OpenSubsonicRouterExt,
     schema::users,
     state::AppState,
     types::browsing::{UserBody, UserEntry, UsersBody, UsersContent},
@@ -16,9 +17,9 @@ use serde::Deserialize;
 
 pub fn user_management_routs() -> Router<AppState> {
     Router::new()
-        .route("/createUser.view", get(create_user).post(create_user))
-        .route("/getUser.view", get(get_user).post(get_user))
-        .route("/getUsers.view", get(get_users).post(get_users))
+        .open_route("/createUser", get(create_user).post(create_user))
+        .open_route("/getUser", get(get_user).post(get_user))
+        .open_route("/getUsers", get(get_users).post(get_users))
 }
 
 #[derive(Deserialize)]

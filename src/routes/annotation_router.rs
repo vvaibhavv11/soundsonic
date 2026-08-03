@@ -9,6 +9,7 @@ use serde::Deserialize;
 use std::time::Instant;
 
 use crate::db::models::{NewStarredItem, Song};
+use crate::routes::OpenSubsonicRouterExt;
 use crate::schema::{songs, starred_items, users};
 use crate::state::{AppState, NowPlayingState};
 use crate::types::subsonic_id::SubsonicId;
@@ -16,10 +17,10 @@ use crate::types::types::{OpenSubSonicResponses, OpenSubsonicAuth, OpenSubsonicE
 
 pub fn annotation_routes() -> Router<AppState> {
     Router::new()
-        .route("/scrobble.view", get(scrobble).post(scrobble))
-        .route("/star.view", get(star).post(star))
-        .route("/unstar.view", get(unstar).post(unstar))
-        .route("/setRating.view", get(set_rating).post(set_rating))
+        .open_route("/scrobble", get(scrobble).post(scrobble))
+        .open_route("/star", get(star).post(star))
+        .open_route("/unstar", get(unstar).post(unstar))
+        .open_route("/setRating", get(set_rating).post(set_rating))
 }
 
 #[derive(Deserialize)]

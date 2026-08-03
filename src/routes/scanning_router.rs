@@ -1,5 +1,6 @@
 use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
 
+use crate::routes::OpenSubsonicRouterExt;
 use crate::scanner;
 use crate::state::AppState;
 use crate::types::browsing::ScanStatusBody;
@@ -7,11 +8,8 @@ use crate::types::types::{OpenSubSonicResponses, OpenSubsonicAuth};
 
 pub fn scanning_routes() -> Router<AppState> {
     Router::new()
-        .route("/startScan.view", get(start_scan).post(start_scan))
-        .route(
-            "/getScanStatus.view",
-            get(get_scan_status).post(get_scan_status),
-        )
+        .open_route("/startScan", get(start_scan).post(start_scan))
+        .open_route("/getScanStatus", get(get_scan_status).post(get_scan_status))
 }
 
 async fn start_scan(

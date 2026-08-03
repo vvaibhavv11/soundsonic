@@ -1,3 +1,4 @@
+use crate::routes::OpenSubsonicRouterExt;
 use crate::schema::users;
 use crate::types::types::OpenSubSonicResponses;
 use crate::{state::AppState, types::types::OpenSubsonicAuth};
@@ -7,12 +8,12 @@ use diesel::{ExpressionMethods, QueryDsl, RunQueryDsl};
 
 pub fn system_routers() -> Router<AppState> {
     Router::new()
-        .route(
-            "/getOpenSubsonicExtensions.view",
+        .open_route(
+            "/getOpenSubsonicExtensions",
             get(get_opensubsonic_extensions).post(get_opensubsonic_extensions),
         )
-        .route("/ping.view", get(ping).post(ping))
-        .route("/license.view", get(license).post(license))
+        .open_route("/ping", get(ping).post(ping))
+        .open_route("/license", get(license).post(license))
 }
 
 async fn license(
