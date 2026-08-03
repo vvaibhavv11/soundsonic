@@ -1,6 +1,9 @@
 use std::{
     collections::HashMap,
-    sync::{Arc, RwLock},
+    sync::{
+        Arc, RwLock,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
     time::Instant,
 };
 
@@ -15,6 +18,8 @@ pub struct AppState {
     pub admin_sessions: Arc<RwLock<HashMap<String, AdminSession>>>,
     pub admin_events: Arc<RwLock<Vec<AdminEvent>>>,
     pub now_playing: Arc<RwLock<Vec<NowPlayingState>>>,
+    pub scanning: Arc<AtomicBool>,
+    pub scan_count: Arc<AtomicUsize>,
     pub started_at: Instant,
     pub database_url: Arc<str>,
     pub bind_address: Arc<str>,
@@ -64,6 +69,8 @@ impl AppState {
             admin_sessions: Arc::new(RwLock::new(HashMap::new())),
             admin_events: Arc::new(RwLock::new(Vec::new())),
             now_playing: Arc::new(RwLock::new(Vec::new())),
+            scanning: Arc::new(AtomicBool::new(false)),
+            scan_count: Arc::new(AtomicUsize::new(0)),
             started_at: Instant::now(),
             database_url: Arc::from(database_url),
             bind_address: Arc::from(bind_address),
@@ -137,5 +144,13 @@ impl AppState {
             .read()
             .expect("admin sessions lock poisoned");
         sessions.len()
+    }
+
+    pub fn is_scanning(&self) -> bool {
+        self.scanning.load(Ordering::Relaxed)
+    }
+
+    pub fn scan_count(&self) -> usize {
+        self.scan_count.load(Ordering::Relaxed)
     }
 }

@@ -77,6 +77,27 @@ diesel::table! {
 }
 
 diesel::table! {
+    playlist_songs (id) {
+        id -> Integer,
+        playlistId -> Integer,
+        songId -> Integer,
+        sortOrder -> Integer,
+    }
+}
+
+diesel::table! {
+    playlists (id) {
+        id -> Integer,
+        name -> Text,
+        comment -> Text,
+        ownerId -> Integer,
+        public -> Bool,
+        createdAt -> Text,
+        changedAt -> Text,
+    }
+}
+
+diesel::table! {
     songs (id) {
         id -> Integer,
         title -> Text,
@@ -105,9 +126,28 @@ diesel::table! {
 }
 
 diesel::table! {
+    starred_items (id) {
+        id -> Integer,
+        userId -> Integer,
+        itemId -> Text,
+        itemType -> Text,
+        createdAt -> Text,
+    }
+}
+
+diesel::table! {
     user_music_folders (user_id, music_folder_id) {
         user_id -> Integer,
         music_folder_id -> Integer,
+    }
+}
+
+diesel::table! {
+    user_ratings (id) {
+        id -> Integer,
+        userId -> Integer,
+        itemId -> Text,
+        rating -> Integer,
     }
 }
 
@@ -136,10 +176,15 @@ diesel::table! {
 diesel::joinable!(albums -> artists (artistId));
 diesel::joinable!(albums -> media_folders (mediaFolderId));
 diesel::joinable!(artists -> media_folders (mediaFolderId));
+diesel::joinable!(playlist_songs -> playlists (playlistId));
+diesel::joinable!(playlist_songs -> songs (songId));
+diesel::joinable!(playlists -> users (ownerId));
 diesel::joinable!(songs -> albums (albumId));
 diesel::joinable!(songs -> artists (artistId));
 diesel::joinable!(songs -> media_folders (mediaFolderId));
+diesel::joinable!(starred_items -> users (userId));
 diesel::joinable!(user_music_folders -> users (user_id));
+diesel::joinable!(user_ratings -> users (userId));
 
 diesel::allow_tables_to_appear_in_same_query!(
     albums,
@@ -147,7 +192,11 @@ diesel::allow_tables_to_appear_in_same_query!(
     artists,
     genres,
     media_folders,
+    playlist_songs,
+    playlists,
     songs,
+    starred_items,
     user_music_folders,
+    user_ratings,
     users,
 );

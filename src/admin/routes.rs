@@ -30,6 +30,7 @@ pub fn admin_router() -> Router<AppState> {
             "/library/folders/{id}/delete",
             axum::routing::post(library::folder_delete_post),
         )
+        .route("/library/scan", axum::routing::post(library::scan_post))
         .route(
             "/playback",
             get(playback::playback).post(playback::playback_save),

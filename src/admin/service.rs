@@ -4,7 +4,7 @@ use diesel::{
 
 use crate::{
     db::models::{AppSettings, MediaFolder, NewMediaFolder, NewUser, User},
-    schema::{app_settings, media_folders, user_music_folders, users},
+    schema::{albums, app_settings, artists, media_folders, songs, user_music_folders, users},
     state::AppState,
 };
 
@@ -290,6 +290,38 @@ pub fn music_folder_assignment_count(state: &AppState) -> Result<i64, String> {
         .count()
         .get_result::<i64>(conn)
         .map_err(|error| format!("failed to count music folder assignments: {error}"))
+}
+
+pub struct LibraryStats {
+    pub total_songs: i64,
+    pub total_albums: i64,
+    pub total_artists: i64,
+}
+
+pub fn library_stats(state: &AppState) -> Result<LibraryStats, String> {
+    let conn = &mut state
+        .pool
+        .get()
+        .map_err(|error| format!("failed to get database connection: {error}"))?;
+
+    let total_songs = songs::table
+        .count()
+        .get_result::<i64>(conn)
+        .map_err(|e| e.to_string())?;
+    let total_albums = albums::table
+        .count()
+        .get_result::<i64>(conn)
+        .map_err(|e| e.to_string())?;
+    let total_artists = artists::table
+        .count()
+        .get_result::<i64>(conn)
+        .map_err(|e| e.to_string())?;
+
+    Ok(LibraryStats {
+        total_songs,
+        total_albums,
+        total_artists,
+    })
 }
 
 pub fn list_media_folders(state: &AppState) -> Result<Vec<MediaFolder>, String> {

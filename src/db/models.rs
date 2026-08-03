@@ -1,5 +1,6 @@
 use crate::schema::{
-    albums, app_settings, artists, genres, media_folders, songs, user_music_folders, users,
+    albums, app_settings, artists, genres, media_folders, playlist_songs, playlists, songs,
+    starred_items, user_music_folders, user_ratings, users,
 };
 use diesel::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -222,4 +223,79 @@ pub struct NewSong {
 pub struct Genre {
     pub id: i32,
     pub name: String,
+}
+
+#[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
+#[diesel(table_name = starred_items)]
+pub struct StarredItem {
+    pub id: i32,
+    pub userId: i32,
+    pub itemId: String,
+    pub itemType: String,
+    pub createdAt: String,
+}
+
+#[derive(Debug, Clone, Insertable)]
+#[diesel(table_name = starred_items)]
+pub struct NewStarredItem {
+    pub userId: i32,
+    pub itemId: String,
+    pub itemType: String,
+}
+
+#[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
+#[diesel(table_name = user_ratings)]
+pub struct UserRating {
+    pub id: i32,
+    pub userId: i32,
+    pub itemId: String,
+    pub rating: i32,
+}
+
+#[derive(Debug, Clone, Insertable)]
+#[diesel(table_name = user_ratings)]
+pub struct NewUserRating {
+    pub userId: i32,
+    pub itemId: String,
+    pub rating: i32,
+}
+
+#[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
+#[diesel(table_name = playlists)]
+#[derive(Serialize, Deserialize)]
+pub struct Playlist {
+    pub id: i32,
+    pub name: String,
+    pub comment: String,
+    pub ownerId: i32,
+    pub public: bool,
+    pub createdAt: String,
+    pub changedAt: String,
+}
+
+#[derive(Debug, Clone, Insertable)]
+#[diesel(table_name = playlists)]
+#[diesel(treat_none_as_default_value = true)]
+pub struct NewPlaylist {
+    pub name: String,
+    pub ownerId: i32,
+    pub comment: Option<String>,
+    pub public: Option<bool>,
+}
+
+#[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
+#[diesel(table_name = playlist_songs)]
+pub struct PlaylistSong {
+    pub id: i32,
+    pub playlistId: i32,
+    pub songId: i32,
+    pub sortOrder: i32,
+}
+
+#[derive(Debug, Clone, Insertable)]
+#[diesel(table_name = playlist_songs)]
+pub struct NewPlaylistSong {
+    pub playlistId: i32,
+    pub songId: i32,
+    pub sortOrder: i32,
 }

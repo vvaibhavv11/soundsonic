@@ -2,27 +2,28 @@ use axum::extract::State;
 use maud::{Markup, html};
 
 use crate::{
-    admin::{
-        auth::AdminUser,
-        layout::{NoticeTone, PageNotice, layout},
-    },
+    admin::{auth::AdminUser, layout::layout},
     state::AppState,
 };
 
 pub async fn jobs(admin_user: AdminUser, State(state): State<AppState>) -> Markup {
+    let is_scanning = state.is_scanning();
+    let scan_count = state.scan_count();
+
     layout(
         "Background Jobs",
         "jobs",
         &admin_user,
-        Some(PageNotice {
-            tone: NoticeTone::Info,
-            message: "Background workers are not implemented yet. This page now reports the current state honestly instead of showing fake running jobs.",
-        }),
+        None,
         html! {
             div class="space-y-6" {
                 div class="grid grid-cols-1 md:grid-cols-3 gap-6" {
-                    (metric("Queued Jobs", "0", "ph-hourglass-medium"))
-                    (metric("Running Jobs", "0", "ph-spinner-gap"))
+                    @if is_scanning {
+                        (metric("Running Jobs", "1", "ph-spinner-gap"))
+                    } @else {
+                        (metric("Running Jobs", "0", "ph-spinner-gap"))
+                    }
+                    (metric("Tracks Indexed", &scan_count.to_string(), "ph-music-note"))
                     (metric("Admin Events Logged", &state.recent_events(200).len().to_string(), "ph-list-checks"))
                 }
 
@@ -34,8 +35,11 @@ pub async fn jobs(admin_user: AdminUser, State(state): State<AppState>) -> Marku
                         }
                     }
                     div class="p-6 space-y-4 text-sm" {
-                        (job_status("Library scanning", "Not implemented yet", "The admin panel can describe the scanner, but no worker queue exists behind it yet.", "text-amber-300"))
-                        (job_status("Artwork rebuilds", "Not implemented yet", "No scheduled or manual media maintenance tasks are wired into the backend.", "text-amber-300"))
+                        @if is_scanning {
+                            (job_status("Library scanning", "Running", &format!("{} tracks indexed so far", scan_count), "text-sky-300"))
+                        } @else {
+                            (job_status("Library scanning", "Available", "Trigger from Library Management or via the OpenSubsonic startScan endpoint.", "text-emerald-300"))
+                        }
                         (job_status("Admin audit trail", "Available", "Admin sign-in, sign-out, and user-management actions are recorded in memory.", "text-emerald-300"))
                     }
                 }
