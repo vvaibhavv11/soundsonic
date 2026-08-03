@@ -2,10 +2,7 @@ use axum::extract::State;
 use maud::{Markup, html};
 
 use crate::{
-    admin::{
-        auth::AdminUser,
-        layout::layout,
-    },
+    admin::{auth::AdminUser, layout::layout},
     state::AppState,
 };
 

@@ -212,10 +212,7 @@ pub async fn library(
     )
 }
 
-pub async fn scan_post(
-    admin_user: AdminUser,
-    State(state): State<AppState>,
-) -> Response {
+pub async fn scan_post(admin_user: AdminUser, State(state): State<AppState>) -> Response {
     scanner::start_scan(state.clone());
     state.record_event(
         AdminEventLevel::Info,
@@ -291,7 +288,10 @@ fn library_notice(query: &LibraryQuery) -> Option<(NoticeTone, &'static str)> {
         return match status {
             "folder-created" => Some((NoticeTone::Info, "Media folder registered successfully.")),
             "folder-deleted" => Some((NoticeTone::Info, "Media folder removed successfully.")),
-            "scan-started" => Some((NoticeTone::Info, "Library scan has been started. Refresh to see progress.")),
+            "scan-started" => Some((
+                NoticeTone::Info,
+                "Library scan has been started. Refresh to see progress.",
+            )),
             _ => None,
         };
     }
