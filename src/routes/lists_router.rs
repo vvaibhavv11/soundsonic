@@ -11,8 +11,8 @@ use crate::db::models::{Album, Artist, Song, StarredItem};
 use crate::schema::{albums, artists, songs, starred_items, users};
 use crate::state::AppState;
 use crate::types::browsing::{
-    AlbumID3, ArtistID3, Child, NowPlayingBody, NowPlayingContent, NowPlayingEntry,
-    RandomSongsBody, RandomSongsContent, SongsByGenreBody, SongsByGenreContent, Starred2Body,
+    AlbumID3, ArtistID3, Child, RandomSongsBody, RandomSongsContent, SongsByGenreBody,
+    SongsByGenreContent, Starred2Body,
     Starred2Content, StarredBody, StarredContent,
 };
 use crate::types::subsonic_id::SubsonicId;
@@ -27,10 +27,6 @@ pub fn lists_routes() -> Router<AppState> {
         .route(
             "/getSongsByGenre.view",
             get(get_songs_by_genre).post(get_songs_by_genre),
-        )
-        .route(
-            "/getNowPlaying.view",
-            get(get_now_playing).post(get_now_playing),
         )
         .route("/getStarred.view", get(get_starred).post(get_starred))
         .route("/getStarred2.view", get(get_starred2).post(get_starred2))
@@ -224,44 +220,6 @@ async fn get_songs_by_genre(
     ok(OpenSubSonicResponses::songs_by_genre_response(
         SongsByGenreBody {
             songs_by_genre: SongsByGenreContent { song: children },
-        },
-    ))
-}
-
-async fn get_now_playing(
-    State(state): State<AppState>,
-    _user: OpenSubsonicAuth,
-) -> (StatusCode, Json<OpenSubSonicResponses>) {
-    let conn = &mut match state.pool.get() {
-        Ok(c) => c,
-        Err(_) => return not_found(),
-    };
-
-    let playing = state
-        .now_playing
-        .read()
-        .expect("now_playing lock poisoned")
-        .clone();
-
-    let mut entries = Vec::new();
-    for np in &playing {
-        if let Ok(song) = songs::table
-            .filter(songs::id.eq(np.song_id))
-            .first::<Song>(conn)
-        {
-            let minutes_ago = np.started_at.elapsed().as_secs() as i32 / 60;
-            entries.push(NowPlayingEntry {
-                child: song_to_child(&song),
-                username: np.username.clone(),
-                minutes_ago,
-                player_id: np.player_id,
-            });
-        }
-    }
-
-    ok(OpenSubSonicResponses::now_playing_response(
-        NowPlayingBody {
-            now_playing: NowPlayingContent { entry: entries },
         },
     ))
 }
