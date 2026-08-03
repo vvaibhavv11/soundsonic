@@ -39,12 +39,17 @@ Rust (edition 2024) web server implementing a subset of the [OpenSubsonic](https
 - **Tailwind CSS** (CDN) + **Phosphor Icons** (CDN) — admin panel UI
 - **tower-http TraceLayer** — request logging
 
+### Specification
+
+The `specification/` folder contains extracted OpenSubsonic API specs (from opensubsonic.netlify.app). Reference these when implementing or verifying endpoint behavior.
+
 ### Module Map
 
 - `main.rs` — Entry: migration runner, router nest, server bind
 - `state.rs` — `AppState`: DB pool, in-memory admin sessions (`Arc<RwLock<HashMap>>`), event log (capped at 200)
 - `schema.rs` — Diesel-generated table definitions (do not hand-edit)
-- `routes/` — OpenSubsonic API handlers (`system_router.rs`, `user_management_router.rs`)
+- `routes/` — OpenSubsonic API handlers (`system_router.rs`, `user_management_router.rs`, `scanning_router.rs`, `browsing_router.rs`, `lists_router.rs`, `search_router.rs`, `media_retrieval_router.rs`)
+- `scanner.rs` — Media library scanner: walks media folders, reads audio tags (lofty), populates artists/albums/songs/genres, discovers cover art. Runs in a background thread via `tokio::task::spawn_blocking`
 - `admin/auth.rs` — `AdminUser` extractor, session cookies, bootstrap login flow
 - `admin/service.rs` — All DB operations: CRUD users, media folders, app settings
 - `admin/layout.rs` — Base admin HTML shell (sidebar nav, notices via `PageNotice`)
