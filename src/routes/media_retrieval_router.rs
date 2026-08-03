@@ -8,6 +8,7 @@ use axum::{
 use diesel::prelude::*;
 use serde::Deserialize;
 use tokio::fs::File;
+use tokio::io::{AsyncSeekExt, SeekFrom};
 use tokio_util::io::ReaderStream;
 
 use crate::db::models::Song;
@@ -20,7 +21,7 @@ use crate::types::types::{OpenSubSonicResponses, OpenSubsonicAuth, OpenSubsonicE
 
 pub fn media_retrieval_routes() -> Router<AppState> {
     Router::new()
-        .open_route("/stream", get(stream).post(stream))
+        .open_route("/stream", get(stream).post(stream).head(stream))
         .open_route("/download", get(download).post(download))
         .open_route("/getCoverArt", get(get_cover_art).post(get_cover_art))
 }
@@ -54,12 +55,83 @@ fn error_json(code: OpenSubsonicErrorCode) -> (StatusCode, Json<OpenSubSonicResp
     )
 }
 
+/// Result of parsing a request `Range` header.
+enum ByteRange {
+    /// A single satisfiable byte range (inclusive start/end).
+    Satisfiable(u64, u64),
+    /// A well-formed range that cannot be satisfied (e.g. start beyond EOF).
+    Unsatisfiable,
+    /// No usable range (missing header, multi-range, or unparseable): serve the whole file.
+    Full,
+}
+
+fn parse_byte_range(value: Option<&HeaderValue>, file_len: u64) -> ByteRange {
+    if file_len == 0 {
+        return ByteRange::Full;
+    }
+    let Some(value) = value else {
+        return ByteRange::Full;
+    };
+    let Ok(spec) = value.to_str().map(|s| s.strip_prefix("bytes=")) else {
+        return ByteRange::Full;
+    };
+    let Some(spec) = spec else {
+        return ByteRange::Full;
+    };
+    let mut segments = spec.split(',');
+    let Some(first) = segments.next() else {
+        return ByteRange::Full;
+    };
+    if segments.next().is_some() {
+        // Multiple ranges are not supported; serve the full file (RFC 7233 §4.1).
+        return ByteRange::Full;
+    }
+
+    let last = file_len - 1;
+    if let Some(n) = first.strip_prefix('-') {
+        // Suffix range "bytes=-N": last N bytes.
+        match n.trim().parse::<u64>() {
+            Ok(0) => ByteRange::Unsatisfiable,
+            Ok(n) => {
+                if n >= file_len {
+                    ByteRange::Satisfiable(0, last)
+                } else {
+                    ByteRange::Satisfiable(file_len - n, last)
+                }
+            }
+            Err(_) => ByteRange::Full,
+        }
+    } else if let Some((start_str, end_str)) = first.split_once('-') {
+        let Ok(start) = start_str.trim().parse::<u64>() else {
+            return ByteRange::Full;
+        };
+        if start >= file_len {
+            return ByteRange::Unsatisfiable;
+        }
+        let end = if end_str.trim().is_empty() {
+            last
+        } else {
+            let Ok(end) = end_str.trim().parse::<u64>() else {
+                return ByteRange::Full;
+            };
+            if end < start {
+                return ByteRange::Unsatisfiable;
+            }
+            end.min(last)
+        };
+        ByteRange::Satisfiable(start, end)
+    } else {
+        ByteRange::Full
+    }
+}
+
 async fn stream(
     State(state): State<AppState>,
     _user: OpenSubsonicAuth,
+    headers: HeaderMap,
     Query(query): Query<StreamQuery>,
 ) -> Result<(StatusCode, HeaderMap, Body), (StatusCode, Json<OpenSubSonicResponses>)> {
-    serve_audio_file(&state, &query.id, false).await
+    serve_audio_file(&state, &query.id, false, query.timeOffset, &headers).await
 }
 
 async fn download(
@@ -67,13 +139,15 @@ async fn download(
     _user: OpenSubsonicAuth,
     Query(query): Query<IdQuery>,
 ) -> Result<(StatusCode, HeaderMap, Body), (StatusCode, Json<OpenSubSonicResponses>)> {
-    serve_audio_file(&state, &query.id, true).await
+    serve_audio_file(&state, &query.id, true, None, &HeaderMap::new()).await
 }
 
 async fn serve_audio_file(
     state: &AppState,
     id: &str,
     as_download: bool,
+    time_offset: Option<i32>,
+    request_headers: &HeaderMap,
 ) -> Result<(StatusCode, HeaderMap, Body), (StatusCode, Json<OpenSubSonicResponses>)> {
     let Some(SubsonicId::Song(song_id)) = SubsonicId::decode(id) else {
         return Err(error_json(OpenSubsonicErrorCode::NotFound));
@@ -91,19 +165,19 @@ async fn serve_audio_file(
     .map_err(|_| error_json(OpenSubsonicErrorCode::Generic))?
     .ok_or_else(|| error_json(OpenSubsonicErrorCode::NotFound))?;
 
-    let file = File::open(&song.path)
+    let mut file = File::open(&song.path)
         .await
         .map_err(|_| error_json(OpenSubsonicErrorCode::NotFound))?;
-
-    let stream = ReaderStream::new(file);
-    let body = Body::from_stream(stream);
+    let file_len = file
+        .metadata()
+        .await
+        .map(|m| m.len())
+        .unwrap_or_else(|_| song.size.max(0) as u64);
 
     let mut headers = HeaderMap::new();
+    headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
     if let Ok(v) = HeaderValue::from_str(&song.contentType) {
         headers.insert(header::CONTENT_TYPE, v);
-    }
-    if song.size > 0 {
-        headers.insert(header::CONTENT_LENGTH, HeaderValue::from(song.size));
     }
     if as_download {
         let filename = std::path::Path::new(&song.path)
@@ -115,7 +189,49 @@ async fn serve_audio_file(
         }
     }
 
-    Ok((StatusCode::OK, headers, body))
+    let mut start = 0u64;
+    let mut end = file_len.saturating_sub(1); // inclusive; file_len-1 when non-empty
+    let mut status = StatusCode::OK;
+
+    if !as_download {
+        if let Some(offset) = time_offset.filter(|o| *o > 0) {
+            // timeOffset (seconds -> bytes via bitrate in kbps) takes precedence over Range.
+            // bitrate kbps * 1000 bits/s / 8 bits/byte = bitrate * 125 bytes/s.
+            let offset_bytes = (offset as u64).saturating_mul((song.bitRate.max(0) as u64) * 125);
+            start = offset_bytes.min(file_len);
+        } else {
+            match parse_byte_range(request_headers.get(header::RANGE), file_len) {
+                ByteRange::Satisfiable(s, e) => {
+                    start = s;
+                    end = e;
+                    status = StatusCode::PARTIAL_CONTENT;
+                    if let Ok(v) = HeaderValue::from_str(&format!("bytes {start}-{end}/{file_len}"))
+                    {
+                        headers.insert(header::CONTENT_RANGE, v);
+                    }
+                }
+                ByteRange::Unsatisfiable => {
+                    if let Ok(v) = HeaderValue::from_str(&format!("bytes */{file_len}")) {
+                        headers.insert(header::CONTENT_RANGE, v);
+                    }
+                    return Ok((StatusCode::RANGE_NOT_SATISFIABLE, headers, Body::empty()));
+                }
+                ByteRange::Full => {}
+            }
+        }
+    }
+
+    let body_len = if file_len == 0 { 0 } else { end - start + 1 };
+    headers.insert(header::CONTENT_LENGTH, HeaderValue::from(body_len as i64));
+
+    if start > 0 {
+        file.seek(SeekFrom::Start(start))
+            .await
+            .map_err(|_| error_json(OpenSubsonicErrorCode::Generic))?;
+    }
+
+    let body = Body::from_stream(ReaderStream::new(file));
+    Ok((status, headers, body))
 }
 
 async fn get_cover_art(
