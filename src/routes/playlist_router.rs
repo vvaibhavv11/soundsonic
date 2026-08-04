@@ -1,13 +1,13 @@
 use axum::{
     Json, Router,
-    extract::{Query, State},
+    extract::{RawQuery, State},
     http::StatusCode,
     routing::get,
 };
+use chrono::Utc;
 use diesel::prelude::*;
-use serde::Deserialize;
 
-use crate::db::models::{NewPlaylist, NewPlaylistSong, Playlist, PlaylistSong, Song};
+use crate::db::models::{NewPlaylist, NewPlaylistSong, Playlist, PlaylistSong, Song, User};
 use crate::routes::OpenSubsonicRouterExt;
 use crate::schema::{playlist_songs, playlists, songs, users};
 use crate::state::AppState;
@@ -35,37 +35,6 @@ pub fn playlist_routes() -> Router<AppState> {
         )
 }
 
-#[derive(Deserialize)]
-#[allow(non_snake_case)]
-struct PlaylistIdQuery {
-    id: Option<i32>,
-}
-
-#[derive(Deserialize)]
-#[allow(non_snake_case)]
-struct CreatePlaylistQuery {
-    playlistId: Option<i32>,
-    name: Option<String>,
-    songId: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[allow(non_snake_case)]
-struct UpdatePlaylistQuery {
-    playlistId: i32,
-    name: Option<String>,
-    comment: Option<String>,
-    public: Option<String>,
-    songIdToAdd: Option<String>,
-    songIndexToRemove: Option<i32>,
-}
-
-#[derive(Deserialize)]
-#[allow(non_snake_case)]
-struct DeletePlaylistQuery {
-    id: i32,
-}
-
 fn ok(response: OpenSubSonicResponses) -> (StatusCode, Json<OpenSubSonicResponses>) {
     (StatusCode::OK, Json(response))
 }
@@ -84,6 +53,61 @@ fn not_found() -> (StatusCode, Json<OpenSubSonicResponses>) {
             OpenSubsonicErrorCode::NotFound,
         )),
     )
+}
+
+fn not_authorized() -> (StatusCode, Json<OpenSubSonicResponses>) {
+    (
+        StatusCode::FORBIDDEN,
+        Json(OpenSubSonicResponses::open_subsonic_response_error(
+            OpenSubsonicErrorCode::NotAuthorized,
+        )),
+    )
+}
+
+fn parse_query_params(raw: Option<&str>) -> Vec<(String, String)> {
+    let mut result = Vec::new();
+    if let Some(query) = raw {
+        for pair in query.split('&') {
+            if pair.is_empty() {
+                continue;
+            }
+            let mut parts = pair.splitn(2, '=');
+            let key = parts.next().unwrap_or("");
+            let val = parts.next().unwrap_or("");
+            let key_dec = url_decode(key);
+            let val_dec = url_decode(val);
+            result.push((key_dec, val_dec));
+        }
+    }
+    result
+}
+
+fn url_decode(s: &str) -> String {
+    let s = s.replace('+', " ");
+    let mut bytes = Vec::new();
+    let mut chars = s.bytes();
+    while let Some(b) = chars.next() {
+        if b == b'%' {
+            let h1 = chars.next();
+            let h2 = chars.next();
+            if let (Some(h1), Some(h2)) = (h1, h2) {
+                let hex_str = format!("{}{}", h1 as char, h2 as char);
+                if let Ok(val) = u8::from_str_radix(&hex_str, 16) {
+                    bytes.push(val);
+                    continue;
+                }
+            }
+        }
+        bytes.push(b);
+    }
+    String::from_utf8_lossy(&bytes).to_string()
+}
+
+fn get_authenticated_user(conn: &mut SqliteConnection, username: &str) -> Option<User> {
+    users::table
+        .filter(users::username.eq(username))
+        .first::<User>(conn)
+        .ok()
 }
 
 fn song_to_child(song: &Song) -> Child {
@@ -161,61 +185,11 @@ fn playlist_to_entry(
     }
 }
 
-async fn get_playlists(
-    State(state): State<AppState>,
-    _user: OpenSubsonicAuth,
-) -> (StatusCode, Json<OpenSubSonicResponses>) {
-    let conn = &mut match state.pool.get() {
-        Ok(c) => c,
-        Err(_) => return not_found(),
-    };
-
-    let all_playlists: Vec<Playlist> = playlists::table
-        .order(playlists::name.asc())
-        .load(conn)
-        .unwrap_or_default();
-
-    let entries: Vec<PlaylistEntry> = all_playlists
-        .iter()
-        .map(|pl| {
-            let owner_name: String = users::table
-                .select(users::username)
-                .filter(users::id.eq(pl.ownerId))
-                .first(conn)
-                .unwrap_or_else(|_| "unknown".to_string());
-
-            let stats = playlist_stats(conn, pl.id);
-            playlist_to_entry(pl, &owner_name, stats.0, stats.1)
-        })
-        .collect();
-
-    ok(OpenSubSonicResponses::playlists_response(PlaylistsBody {
-        playlists: PlaylistsContent { playlist: entries },
-    }))
-}
-
-async fn get_playlist(
-    State(state): State<AppState>,
-    _user: OpenSubsonicAuth,
-    Query(query): Query<PlaylistIdQuery>,
-) -> (StatusCode, Json<OpenSubSonicResponses>) {
-    let conn = &mut match state.pool.get() {
-        Ok(c) => c,
-        Err(_) => return not_found(),
-    };
-
-    let playlist_id = match query.id {
-        Some(id) => id,
-        None => return not_found(),
-    };
-
-    let pl: Playlist = match playlists::table
+fn build_playlist_body(conn: &mut SqliteConnection, playlist_id: i32) -> Option<PlaylistBody> {
+    let pl: Playlist = playlists::table
         .filter(playlists::id.eq(playlist_id))
         .first(conn)
-    {
-        Ok(p) => p,
-        Err(_) => return not_found(),
-    };
+        .ok()?;
 
     let owner_name: String = users::table
         .select(users::username)
@@ -242,46 +216,192 @@ async fn get_playlist(
     let stats = playlist_stats(conn, pl.id);
     let entry = playlist_to_entry(&pl, &owner_name, stats.0, stats.1);
 
-    ok(OpenSubSonicResponses::playlist_response(PlaylistBody {
+    Some(PlaylistBody {
         playlist: PlaylistContent {
-            entry: entry,
+            entry,
             song: song_entries,
         },
-    }))
+    })
 }
 
-async fn create_playlist(
+async fn get_playlists(
     State(state): State<AppState>,
-    user: OpenSubsonicAuth,
-    Query(query): Query<CreatePlaylistQuery>,
+    auth: OpenSubsonicAuth,
+    RawQuery(raw_query): RawQuery,
 ) -> (StatusCode, Json<OpenSubSonicResponses>) {
     let conn = &mut match state.pool.get() {
         Ok(c) => c,
         Err(_) => return not_found(),
     };
 
-    let user_id: i32 = match users::table
-        .select(users::id)
-        .filter(users::username.eq(&user.username))
-        .first(conn)
-    {
-        Ok(id) => id,
+    let current_user = match get_authenticated_user(conn, &auth.username) {
+        Some(u) => u,
+        None => return not_authorized(),
+    };
+
+    let params = parse_query_params(raw_query.as_deref());
+    let target_username = params
+        .iter()
+        .find(|(k, _)| k == "username")
+        .map(|(_, v)| v.clone());
+
+    let all_playlists: Vec<Playlist> = playlists::table
+        .order(playlists::name.asc())
+        .load(conn)
+        .unwrap_or_default();
+
+    let filtered_playlists: Vec<Playlist> = if let Some(ref target) = target_username {
+        if !current_user.adminRole {
+            return not_authorized();
+        }
+        let target_user_id: Option<i32> = users::table
+            .select(users::id)
+            .filter(users::username.eq(target))
+            .first(conn)
+            .ok();
+
+        match target_user_id {
+            Some(tid) => all_playlists
+                .into_iter()
+                .filter(|pl| pl.ownerId == tid)
+                .collect(),
+            None => Vec::new(),
+        }
+    } else {
+        if current_user.adminRole {
+            all_playlists
+        } else {
+            all_playlists
+                .into_iter()
+                .filter(|pl| pl.public || pl.ownerId == current_user.id)
+                .collect()
+        }
+    };
+
+    let entries: Vec<PlaylistEntry> = filtered_playlists
+        .iter()
+        .map(|pl| {
+            let owner_name: String = users::table
+                .select(users::username)
+                .filter(users::id.eq(pl.ownerId))
+                .first(conn)
+                .unwrap_or_else(|_| "unknown".to_string());
+
+            let stats = playlist_stats(conn, pl.id);
+            playlist_to_entry(pl, &owner_name, stats.0, stats.1)
+        })
+        .collect();
+
+    ok(OpenSubSonicResponses::playlists_response(PlaylistsBody {
+        playlists: PlaylistsContent { playlist: entries },
+    }))
+}
+
+async fn get_playlist(
+    State(state): State<AppState>,
+    auth: OpenSubsonicAuth,
+    RawQuery(raw_query): RawQuery,
+) -> (StatusCode, Json<OpenSubSonicResponses>) {
+    let conn = &mut match state.pool.get() {
+        Ok(c) => c,
         Err(_) => return not_found(),
     };
 
-    if let Some(playlist_id) = query.playlistId {
-        if let Some(ref song_id_str) = query.songId {
-            if let Some(SubsonicId::Song(sid)) = SubsonicId::decode(song_id_str) {
+    let current_user = match get_authenticated_user(conn, &auth.username) {
+        Some(u) => u,
+        None => return not_authorized(),
+    };
+
+    let params = parse_query_params(raw_query.as_deref());
+    let playlist_id = match params
+        .iter()
+        .find(|(k, _)| k == "id")
+        .and_then(|(_, v)| v.parse::<i32>().ok())
+    {
+        Some(id) => id,
+        None => return not_found(),
+    };
+
+    let pl: Playlist = match playlists::table
+        .filter(playlists::id.eq(playlist_id))
+        .first(conn)
+    {
+        Ok(p) => p,
+        Err(_) => return not_found(),
+    };
+
+    if !pl.public && pl.ownerId != current_user.id && !current_user.adminRole {
+        return not_authorized();
+    }
+
+    match build_playlist_body(conn, playlist_id) {
+        Some(body) => ok(OpenSubSonicResponses::playlist_response(body)),
+        None => not_found(),
+    }
+}
+
+async fn create_playlist(
+    State(state): State<AppState>,
+    auth: OpenSubsonicAuth,
+    RawQuery(raw_query): RawQuery,
+) -> (StatusCode, Json<OpenSubSonicResponses>) {
+    let conn = &mut match state.pool.get() {
+        Ok(c) => c,
+        Err(_) => return not_found(),
+    };
+
+    let current_user = match get_authenticated_user(conn, &auth.username) {
+        Some(u) => u,
+        None => return not_authorized(),
+    };
+
+    let params = parse_query_params(raw_query.as_deref());
+
+    let mut playlist_id = None;
+    let mut name = None;
+    let mut song_ids = Vec::new();
+
+    for (k, v) in params {
+        match k.as_str() {
+            "playlistId" => playlist_id = v.parse::<i32>().ok(),
+            "name" => name = Some(v),
+            "songId" => song_ids.push(v),
+            _ => {}
+        }
+    }
+
+    let target_id = if let Some(pid) = playlist_id {
+        let pl: Playlist = match playlists::table.filter(playlists::id.eq(pid)).first(conn) {
+            Ok(p) => p,
+            Err(_) => return not_found(),
+        };
+
+        if pl.ownerId != current_user.id && !current_user.adminRole {
+            return not_authorized();
+        }
+
+        if let Some(ref new_name) = name {
+            diesel::update(playlists::table.filter(playlists::id.eq(pid)))
+                .set((
+                    playlists::name.eq(new_name),
+                    playlists::changedAt.eq(Utc::now().to_rfc3339()),
+                ))
+                .execute(conn)
+                .ok();
+        }
+
+        for song_id_str in song_ids {
+            if let Some(SubsonicId::Song(sid)) = SubsonicId::decode(&song_id_str) {
                 let max_order: i32 = playlist_songs::table
                     .select(diesel::dsl::max(playlist_songs::sortOrder))
-                    .filter(playlist_songs::playlistId.eq(playlist_id))
+                    .filter(playlist_songs::playlistId.eq(pid))
                     .first::<Option<i32>>(conn)
                     .unwrap_or(None)
-                    .unwrap_or(0);
+                    .unwrap_or(-1);
 
                 diesel::insert_into(playlist_songs::table)
                     .values(NewPlaylistSong {
-                        playlistId: playlist_id,
+                        playlistId: pid,
                         songId: sid,
                         sortOrder: max_order + 1,
                     })
@@ -289,18 +409,14 @@ async fn create_playlist(
                     .ok();
             }
         }
-        if let Some(ref name) = query.name {
-            diesel::update(playlists::table.filter(playlists::id.eq(playlist_id)))
-                .set(playlists::name.eq(name))
-                .execute(conn)
-                .ok();
-        }
+
+        pid
     } else {
-        let name = query.name.unwrap_or_else(|| "New Playlist".to_string());
+        let pl_name = name.unwrap_or_else(|| "New Playlist".to_string());
         diesel::insert_into(playlists::table)
             .values(NewPlaylist {
-                name,
-                ownerId: user_id,
+                name: pl_name,
+                ownerId: current_user.id,
                 comment: None,
                 public: None,
             })
@@ -313,14 +429,142 @@ async fn create_playlist(
             .first(conn)
             .unwrap_or(0);
 
-        if let Some(ref song_id_str) = query.songId {
-            if let Some(SubsonicId::Song(sid)) = SubsonicId::decode(song_id_str) {
+        for (idx, song_id_str) in song_ids.into_iter().enumerate() {
+            if let Some(SubsonicId::Song(sid)) = SubsonicId::decode(&song_id_str) {
                 diesel::insert_into(playlist_songs::table)
                     .values(NewPlaylistSong {
                         playlistId: new_id,
                         songId: sid,
-                        sortOrder: 0,
+                        sortOrder: idx as i32,
                     })
+                    .execute(conn)
+                    .ok();
+            }
+        }
+
+        new_id
+    };
+
+    match build_playlist_body(conn, target_id) {
+        Some(body) => ok(OpenSubSonicResponses::playlist_response(body)),
+        None => ok_empty(),
+    }
+}
+
+async fn update_playlist(
+    State(state): State<AppState>,
+    auth: OpenSubsonicAuth,
+    RawQuery(raw_query): RawQuery,
+) -> (StatusCode, Json<OpenSubSonicResponses>) {
+    let conn = &mut match state.pool.get() {
+        Ok(c) => c,
+        Err(_) => return not_found(),
+    };
+
+    let current_user = match get_authenticated_user(conn, &auth.username) {
+        Some(u) => u,
+        None => return not_authorized(),
+    };
+
+    let params = parse_query_params(raw_query.as_deref());
+
+    let mut playlist_id = None;
+    let mut name = None;
+    let mut comment = None;
+    let mut public = None;
+    let mut song_ids_to_add = Vec::new();
+    let mut song_indexes_to_remove = Vec::new();
+
+    for (k, v) in params {
+        match k.as_str() {
+            "playlistId" => playlist_id = v.parse::<i32>().ok(),
+            "name" => name = Some(v),
+            "comment" => comment = Some(v),
+            "public" => public = Some(v == "true"),
+            "songIdToAdd" => song_ids_to_add.push(v),
+            "songIndexToRemove" => {
+                if let Ok(idx) = v.parse::<i32>() {
+                    song_indexes_to_remove.push(idx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let pid = match playlist_id {
+        Some(id) => id,
+        None => return not_found(),
+    };
+
+    let pl: Playlist = match playlists::table.filter(playlists::id.eq(pid)).first(conn) {
+        Ok(p) => p,
+        Err(_) => return not_found(),
+    };
+
+    if pl.ownerId != current_user.id && !current_user.adminRole {
+        return not_authorized();
+    }
+
+    let now_str = Utc::now().to_rfc3339();
+
+    if let Some(ref new_name) = name {
+        diesel::update(playlists::table.filter(playlists::id.eq(pid)))
+            .set(playlists::name.eq(new_name))
+            .execute(conn)
+            .ok();
+    }
+    if let Some(ref new_comment) = comment {
+        diesel::update(playlists::table.filter(playlists::id.eq(pid)))
+            .set(playlists::comment.eq(new_comment))
+            .execute(conn)
+            .ok();
+    }
+    if let Some(is_public) = public {
+        diesel::update(playlists::table.filter(playlists::id.eq(pid)))
+            .set(playlists::public.eq(is_public))
+            .execute(conn)
+            .ok();
+    }
+
+    diesel::update(playlists::table.filter(playlists::id.eq(pid)))
+        .set(playlists::changedAt.eq(now_str))
+        .execute(conn)
+        .ok();
+
+    for song_id_str in song_ids_to_add {
+        if let Some(SubsonicId::Song(sid)) = SubsonicId::decode(&song_id_str) {
+            let max_order: i32 = playlist_songs::table
+                .select(diesel::dsl::max(playlist_songs::sortOrder))
+                .filter(playlist_songs::playlistId.eq(pid))
+                .first::<Option<i32>>(conn)
+                .unwrap_or(None)
+                .unwrap_or(-1);
+
+            diesel::insert_into(playlist_songs::table)
+                .values(NewPlaylistSong {
+                    playlistId: pid,
+                    songId: sid,
+                    sortOrder: max_order + 1,
+                })
+                .execute(conn)
+                .ok();
+        }
+    }
+
+    if !song_indexes_to_remove.is_empty() {
+        // Sort descending so removing indices from highest to lowest doesn't shift earlier positions
+        song_indexes_to_remove.sort_by(|a, b| b.cmp(a));
+
+        let pl_songs: Vec<PlaylistSong> = playlist_songs::table
+            .filter(playlist_songs::playlistId.eq(pid))
+            .order(playlist_songs::sortOrder.asc())
+            .load(conn)
+            .unwrap_or_default();
+
+        for index in song_indexes_to_remove {
+            if index >= 0 && (index as usize) < pl_songs.len() {
+                let to_remove = &pl_songs[index as usize];
+                diesel::delete(playlist_songs::table.filter(playlist_songs::id.eq(to_remove.id)))
                     .execute(conn)
                     .ok();
             }
@@ -330,95 +574,44 @@ async fn create_playlist(
     ok_empty()
 }
 
-async fn update_playlist(
+async fn delete_playlist(
     State(state): State<AppState>,
-    _user: OpenSubsonicAuth,
-    Query(query): Query<UpdatePlaylistQuery>,
+    auth: OpenSubsonicAuth,
+    RawQuery(raw_query): RawQuery,
 ) -> (StatusCode, Json<OpenSubSonicResponses>) {
     let conn = &mut match state.pool.get() {
         Ok(c) => c,
         Err(_) => return not_found(),
     };
 
-    let pl: Playlist = match playlists::table
-        .filter(playlists::id.eq(query.playlistId))
-        .first(conn)
+    let current_user = match get_authenticated_user(conn, &auth.username) {
+        Some(u) => u,
+        None => return not_authorized(),
+    };
+
+    let params = parse_query_params(raw_query.as_deref());
+    let pid = match params
+        .iter()
+        .find(|(k, _)| k == "id")
+        .and_then(|(_, v)| v.parse::<i32>().ok())
     {
+        Some(id) => id,
+        None => return not_found(),
+    };
+
+    let pl: Playlist = match playlists::table.filter(playlists::id.eq(pid)).first(conn) {
         Ok(p) => p,
         Err(_) => return not_found(),
     };
 
-    if let Some(ref name) = query.name {
-        diesel::update(playlists::table.filter(playlists::id.eq(pl.id)))
-            .set(playlists::name.eq(name))
-            .execute(conn)
-            .ok();
-    }
-    if let Some(ref comment) = query.comment {
-        diesel::update(playlists::table.filter(playlists::id.eq(pl.id)))
-            .set(playlists::comment.eq(comment))
-            .execute(conn)
-            .ok();
-    }
-    if let Some(ref public) = query.public {
-        let is_public = public == "true";
-        diesel::update(playlists::table.filter(playlists::id.eq(pl.id)))
-            .set(playlists::public.eq(is_public))
-            .execute(conn)
-            .ok();
+    if pl.ownerId != current_user.id && !current_user.adminRole {
+        return not_authorized();
     }
 
-    if let Some(ref song_id_str) = query.songIdToAdd {
-        if let Some(SubsonicId::Song(sid)) = SubsonicId::decode(song_id_str) {
-            let max_order: i32 = playlist_songs::table
-                .select(diesel::dsl::max(playlist_songs::sortOrder))
-                .filter(playlist_songs::playlistId.eq(pl.id))
-                .first::<Option<i32>>(conn)
-                .unwrap_or(None)
-                .unwrap_or(0);
-
-            diesel::insert_into(playlist_songs::table)
-                .values(NewPlaylistSong {
-                    playlistId: pl.id,
-                    songId: sid,
-                    sortOrder: max_order + 1,
-                })
-                .execute(conn)
-                .ok();
-        }
-    }
-
-    if let Some(index) = query.songIndexToRemove {
-        let pl_songs: Vec<PlaylistSong> = playlist_songs::table
-            .filter(playlist_songs::playlistId.eq(pl.id))
-            .order(playlist_songs::sortOrder.asc())
-            .load(conn)
-            .unwrap_or_default();
-
-        if let Some(to_remove) = pl_songs.get(index as usize) {
-            diesel::delete(playlist_songs::table.filter(playlist_songs::id.eq(to_remove.id)))
-                .execute(conn)
-                .ok();
-        }
-    }
-
-    ok_empty()
-}
-
-async fn delete_playlist(
-    State(state): State<AppState>,
-    _user: OpenSubsonicAuth,
-    Query(query): Query<DeletePlaylistQuery>,
-) -> (StatusCode, Json<OpenSubSonicResponses>) {
-    let conn = &mut match state.pool.get() {
-        Ok(c) => c,
-        Err(_) => return not_found(),
-    };
-
-    diesel::delete(playlist_songs::table.filter(playlist_songs::playlistId.eq(query.id)))
+    diesel::delete(playlist_songs::table.filter(playlist_songs::playlistId.eq(pid)))
         .execute(conn)
         .ok();
-    diesel::delete(playlists::table.filter(playlists::id.eq(query.id)))
+    diesel::delete(playlists::table.filter(playlists::id.eq(pid)))
         .execute(conn)
         .ok();
 
