@@ -1,5 +1,6 @@
 mod admin;
 mod db;
+mod lyrics;
 mod routes;
 mod scanner;
 mod schema;
