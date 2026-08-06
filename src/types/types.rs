@@ -11,10 +11,11 @@ use crate::{
     state::AppState,
     types::browsing::{
         AlbumInfo2Body, AlbumInfoBody, AlbumWithSongs, ArtistInfo2Body, ArtistInfoBody,
-        ArtistWithAlbums, ArtistsBody, DirectoryBody, GenresBody, IndexesBody, MusicFoldersBody,
-        NowPlayingBody, PlaylistBody, PlaylistsBody, RandomSongsBody, ScanStatusBody,
-        SearchResult2Body, SearchResult3Body, SimilarSongs2Body, SimilarSongsBody, SongBody,
-        SongsByGenreBody, Starred2Body, StarredBody, TopSongsBody, UserBody, UsersBody,
+        ArtistWithAlbums, ArtistsBody, BookmarksBody, DirectoryBody, GenresBody, IndexesBody,
+        MusicFoldersBody, NowPlayingBody, PlayQueueBody, PlayQueueByIndexBody, PlaylistBody,
+        PlaylistsBody, RandomSongsBody, ScanStatusBody, SearchResult2Body, SearchResult3Body,
+        SimilarSongs2Body, SimilarSongsBody, SongBody, SongsByGenreBody, Starred2Body, StarredBody,
+        TopSongsBody, UserBody, UsersBody,
     },
     types::lyrics::{LyricsBody, LyricsListBody},
     types::system::{LicenseBody, LicenseResponse, OpenSubSonicExtension, OpenSubSonicExtensions},
@@ -358,6 +359,18 @@ pub enum OpenSubSonicResponses {
         #[serde(rename = "subsonic-response")]
         subsonic_response: BaseResponse<LyricsListBody>,
     },
+    Bookmarks {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<BookmarksBody>,
+    },
+    PlayQueue {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<PlayQueueBody>,
+    },
+    PlayQueueByIndex {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<PlayQueueByIndexBody>,
+    },
 }
 
 impl OpenSubSonicResponses {
@@ -621,6 +634,24 @@ impl OpenSubSonicResponses {
 
     pub fn lyrics_list_response(body: LyricsListBody) -> Self {
         Self::LyricsList {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn bookmarks_response(body: BookmarksBody) -> Self {
+        Self::Bookmarks {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn play_queue_response(body: PlayQueueBody) -> Self {
+        Self::PlayQueue {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn play_queue_by_index_response(body: PlayQueueByIndexBody) -> Self {
+        Self::PlayQueueByIndex {
             subsonic_response: Self::base_response(Some(body)),
         }
     }

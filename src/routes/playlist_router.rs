@@ -158,6 +158,7 @@ fn song_to_child(song: &Song) -> Child {
         play_count: Some(song.playCount as i64),
         disc_number: song.discNumber,
         created: Some(song.createdAt.clone()),
+        bookmark_position: None,
     }
 }
 

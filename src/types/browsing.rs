@@ -55,6 +55,8 @@ pub struct Child {
     pub disc_number: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bookmark_position: Option<i64>,
 }
 
 impl Child {
@@ -86,6 +88,7 @@ impl Child {
             play_count: None,
             disc_number: None,
             created: None,
+            bookmark_position: None,
         }
     }
 }
@@ -618,4 +621,73 @@ pub struct UsersContent {
 #[serde(rename_all = "camelCase")]
 pub struct UsersBody {
     pub users: UsersContent,
+}
+
+// ---------- getBookmarks ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Bookmark {
+    pub position: i64,
+    pub username: String,
+    pub comment: String,
+    pub created: String,
+    pub changed: String,
+    pub entry: Child,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BookmarksContent {
+    pub bookmark: Vec<Bookmark>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BookmarksBody {
+    pub bookmarks: BookmarksContent,
+}
+
+// ---------- getPlayQueue ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayQueueContent {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position: Option<i64>,
+    pub username: String,
+    pub changed: String,
+    pub changed_by: String,
+    #[serde(default)]
+    pub entry: Vec<Child>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayQueueBody {
+    pub play_queue: PlayQueueContent,
+}
+
+// ---------- getPlayQueueByIndex ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayQueueByIndexContent {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current_index: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position: Option<i64>,
+    pub username: String,
+    pub changed: String,
+    pub changed_by: String,
+    #[serde(default)]
+    pub entry: Vec<Child>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayQueueByIndexBody {
+    pub play_queue_by_index: PlayQueueByIndexContent,
 }

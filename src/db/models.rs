@@ -1,6 +1,7 @@
 use crate::schema::{
-    albums, app_settings, artists, genres, media_folders, playlist_songs, playlists, songs,
-    starred_items, user_music_folders, user_ratings, users,
+    albums, app_settings, artists, bookmarks, genres, media_folders, play_queue_entries,
+    play_queues, playlist_songs, playlists, songs, starred_items, user_music_folders, user_ratings,
+    users,
 };
 use diesel::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -296,6 +297,67 @@ pub struct PlaylistSong {
 #[diesel(table_name = playlist_songs)]
 pub struct NewPlaylistSong {
     pub playlistId: i32,
+    pub songId: i32,
+    pub sortOrder: i32,
+}
+
+#[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
+#[diesel(table_name = bookmarks)]
+pub struct Bookmark {
+    pub id: i32,
+    pub userId: i32,
+    pub songId: i32,
+    pub position: i32,
+    pub comment: String,
+    pub createdAt: String,
+    pub changedAt: String,
+}
+
+#[derive(Debug, Clone, Insertable)]
+#[diesel(table_name = bookmarks)]
+pub struct NewBookmark {
+    pub userId: i32,
+    pub songId: i32,
+    pub position: i32,
+    pub comment: String,
+}
+
+#[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
+#[diesel(table_name = play_queues)]
+pub struct PlayQueue {
+    pub id: i32,
+    pub userId: i32,
+    pub currentSongId: Option<i32>,
+    pub currentIndex: Option<i32>,
+    pub position: i32,
+    pub changedAt: String,
+    pub changedBy: String,
+}
+
+#[derive(Debug, Clone, Insertable)]
+#[diesel(table_name = play_queues)]
+#[diesel(treat_none_as_default_value = true)]
+pub struct NewPlayQueue {
+    pub userId: i32,
+    pub currentSongId: Option<i32>,
+    pub currentIndex: Option<i32>,
+    pub position: i32,
+    pub changedBy: Option<String>,
+}
+
+#[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
+#[diesel(table_name = play_queue_entries)]
+pub struct PlayQueueEntry {
+    pub id: i32,
+    pub queueId: i32,
+    pub songId: i32,
+    pub sortOrder: i32,
+}
+
+#[derive(Debug, Clone, Insertable)]
+#[diesel(table_name = play_queue_entries)]
+pub struct NewPlayQueueEntry {
+    pub queueId: i32,
     pub songId: i32,
     pub sortOrder: i32,
 }

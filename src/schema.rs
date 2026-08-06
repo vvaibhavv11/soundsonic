@@ -25,6 +25,18 @@ diesel::table! {
 }
 
 diesel::table! {
+    bookmarks (id) {
+        id -> Integer,
+        userId -> Integer,
+        songId -> Integer,
+        position -> Integer,
+        comment -> Text,
+        createdAt -> Text,
+        changedAt -> Text,
+    }
+}
+
+diesel::table! {
     app_settings (id) {
         id -> Integer,
         publicServerUrl -> Text,
@@ -73,6 +85,27 @@ diesel::table! {
         id -> Integer,
         path -> Text,
         scanMode -> Text,
+    }
+}
+
+diesel::table! {
+    play_queue_entries (id) {
+        id -> Integer,
+        queueId -> Integer,
+        songId -> Integer,
+        sortOrder -> Integer,
+    }
+}
+
+diesel::table! {
+    play_queues (id) {
+        id -> Integer,
+        userId -> Integer,
+        currentSongId -> Nullable<Integer>,
+        currentIndex -> Nullable<Integer>,
+        position -> Integer,
+        changedAt -> Text,
+        changedBy -> Text,
     }
 }
 
@@ -176,6 +209,11 @@ diesel::table! {
 diesel::joinable!(albums -> artists (artistId));
 diesel::joinable!(albums -> media_folders (mediaFolderId));
 diesel::joinable!(artists -> media_folders (mediaFolderId));
+diesel::joinable!(bookmarks -> songs (songId));
+diesel::joinable!(bookmarks -> users (userId));
+diesel::joinable!(play_queue_entries -> play_queues (queueId));
+diesel::joinable!(play_queue_entries -> songs (songId));
+diesel::joinable!(play_queues -> users (userId));
 diesel::joinable!(playlist_songs -> playlists (playlistId));
 diesel::joinable!(playlist_songs -> songs (songId));
 diesel::joinable!(playlists -> users (ownerId));
@@ -190,8 +228,11 @@ diesel::allow_tables_to_appear_in_same_query!(
     albums,
     app_settings,
     artists,
+    bookmarks,
     genres,
     media_folders,
+    play_queue_entries,
+    play_queues,
     playlist_songs,
     playlists,
     songs,
