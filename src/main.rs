@@ -6,6 +6,9 @@ mod scanner;
 mod schema;
 mod state;
 mod types;
+
+#[cfg(test)]
+mod testing;
 use axum::Router;
 use diesel::SqliteConnection;
 use diesel::r2d2::{ConnectionManager, Pool};

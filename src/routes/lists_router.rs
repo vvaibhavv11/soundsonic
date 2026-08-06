@@ -373,3 +373,185 @@ async fn get_starred2(
         },
     }))
 }
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+
+    use crate::testing::{self, song_id};
+
+    #[tokio::test]
+    async fn random_songs_returns_songs() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri("getRandomSongs", &t.user, "&size=10"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let songs = json["subsonic-response"]["randomSongs"]["song"]
+            .as_array()
+            .unwrap();
+        assert_eq!(songs.len(), 3);
+        let titles: Vec<&str> = songs.iter().filter_map(|s| s["title"].as_str()).collect();
+        assert!(titles.contains(&"Song One"));
+        assert!(titles.contains(&"Song Three"));
+    }
+
+    #[tokio::test]
+    async fn songs_by_genre_filters() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri("getSongsByGenre", &t.user, "&genre=Rock"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            json["subsonic-response"]["songsByGenre"]["song"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri("getSongsByGenre", &t.user, "&genre=Jazz"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let songs = json["subsonic-response"]["songsByGenre"]["song"]
+            .as_array()
+            .unwrap();
+        assert_eq!(songs.len(), 1);
+        assert_eq!(songs[0]["title"], "Song Three");
+
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri("getSongsByGenre", &t.user, "&genre=NoSuchGenre"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            json["subsonic-response"]["songsByGenre"]["song"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
+    }
+
+    #[tokio::test]
+    async fn starred_empty_then_populated() {
+        let t = testing::setup(true).await;
+        let (_, json) =
+            testing::get_json(&t.app, &testing::auth_uri("getStarred", &t.user, "")).await;
+        assert_eq!(
+            json["subsonic-response"]["starred"]["song"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
+
+        let _ = testing::get_json(
+            &t.app,
+            &testing::auth_uri("star", &t.user, &format!("&id={}", song_id(2))),
+        )
+        .await;
+
+        let (status, json) =
+            testing::get_json(&t.app, &testing::auth_uri("getStarred", &t.user, "")).await;
+        assert_eq!(status, StatusCode::OK);
+        let songs = json["subsonic-response"]["starred"]["song"]
+            .as_array()
+            .unwrap();
+        assert_eq!(songs.len(), 1);
+        assert_eq!(songs[0]["title"], "Song Two");
+        assert_eq!(songs[0]["id"], song_id(2));
+    }
+
+    #[tokio::test]
+    async fn starred2_groups_by_type() {
+        let t = testing::setup(true).await;
+        let _ = testing::get_json(
+            &t.app,
+            &testing::auth_uri(
+                "star",
+                &t.user,
+                &format!(
+                    "&id={}&albumId={}&artistId={}",
+                    song_id(1),
+                    testing::album_id(1),
+                    testing::artist_id(1)
+                ),
+            ),
+        )
+        .await;
+
+        let (status, json) =
+            testing::get_json(&t.app, &testing::auth_uri("getStarred2", &t.user, "")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            json["subsonic-response"]["starred2"]["song"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            json["subsonic-response"]["starred2"]["album"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            json["subsonic-response"]["starred2"]["artist"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            json["subsonic-response"]["starred2"]["artist"][0]["name"],
+            "Test Artist"
+        );
+    }
+
+    #[tokio::test]
+    async fn starred_is_per_user() {
+        let t = testing::setup(true).await;
+        let _ = testing::get_json(
+            &t.app,
+            &testing::auth_uri("star", &t.user, &format!("&id={}", song_id(1))),
+        )
+        .await;
+
+        let (_, json) =
+            testing::get_json(&t.app, &testing::auth_uri("getStarred", &t.admin, "")).await;
+        assert_eq!(
+            json["subsonic-response"]["starred"]["song"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
+    }
+
+    #[tokio::test]
+    async fn random_songs_respects_year_range() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri("getRandomSongs", &t.user, "&fromYear=2021&toYear=2022"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let songs = json["subsonic-response"]["randomSongs"]["song"]
+            .as_array()
+            .unwrap();
+        assert_eq!(songs.len(), 2);
+    }
+}

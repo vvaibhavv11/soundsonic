@@ -7,14 +7,15 @@ use axum::{
     routing::get,
 };
 use diesel::{
-    ExpressionMethods, OptionalExtension, QueryDsl, QueryableByName, RunQueryDsl, SqliteConnection,
+    BoolExpressionMethods, ExpressionMethods, OptionalExtension, QueryDsl, QueryableByName,
+    RunQueryDsl, SqliteConnection,
 };
 use serde::Deserialize;
 
 use crate::{
-    db::models::{Album, Artist, Song},
+    db::models::{Album, Artist, Bookmark, Song},
     routes::OpenSubsonicRouterExt,
-    schema::{albums, artists, media_folders, songs},
+    schema::{albums, artists, bookmarks, media_folders, songs, users},
     state::AppState,
     types::{
         browsing::{
@@ -799,7 +800,7 @@ async fn get_genres(
 
 async fn get_song(
     State(state): State<AppState>,
-    _user: OpenSubsonicAuth,
+    user: OpenSubsonicAuth,
     Query(query): Query<IdQuery>,
 ) -> (StatusCode, Json<OpenSubSonicResponses>) {
     let Some(SubsonicId::Song(song_id)) = SubsonicId::decode(&query.id) else {
@@ -820,8 +821,27 @@ async fn get_song(
         _ => return not_found(),
     };
 
+    let mut child = song_to_child(&song);
+    if let Ok(user_id) = users::table
+        .select(users::id)
+        .filter(users::username.eq(&user.username))
+        .first::<i32>(conn)
+    {
+        #[allow(clippy::collapsible_if)]
+        if let Ok(bookmark) = bookmarks::table
+            .filter(
+                bookmarks::userId
+                    .eq(user_id)
+                    .and(bookmarks::songId.eq(song_id)),
+            )
+            .first::<Bookmark>(conn)
+        {
+            child.bookmark_position = Some(bookmark.position as i64);
+        }
+    }
+
     ok(OpenSubSonicResponses::song_response(SongBody {
-        song: song_to_child(&song),
+        song: child,
     }))
 }
 
@@ -1007,4 +1027,248 @@ async fn get_now_playing(
             now_playing: NowPlayingContent { entry: entries },
         },
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+
+    use crate::testing::{self, album_id, artist_id, song_id, status_of};
+
+    #[tokio::test]
+    async fn music_folders_lists_seeded_folder() {
+        let t = testing::setup(true).await;
+        let (status, json) =
+            testing::get_json(&t.app, &testing::auth_uri("getMusicFolders", &t.user, "")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status_of(&json), "ok");
+        let folders = json["subsonic-response"]["musicFolders"]["musicFolder"]
+            .as_array()
+            .unwrap();
+        assert_eq!(folders.len(), 1);
+        assert_eq!(folders[0]["id"], 1);
+        assert!(!folders[0]["name"].as_str().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn indexes_group_artist_by_letter() {
+        let t = testing::setup(true).await;
+        let (status, json) =
+            testing::get_json(&t.app, &testing::auth_uri("getIndexes", &t.user, "")).await;
+        assert_eq!(status, StatusCode::OK);
+        let indexes = json["subsonic-response"]["indexes"]["index"]
+            .as_array()
+            .unwrap();
+        let t_index = indexes
+            .iter()
+            .find(|i| i["name"] == "T")
+            .expect("letter T index");
+        assert_eq!(t_index["artist"][0]["name"], "Test Artist");
+    }
+
+    #[tokio::test]
+    async fn music_directory_lists_album_songs() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri(
+                "getMusicDirectory",
+                &t.user,
+                &format!("&id={}", album_id(1)),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let dir = &json["subsonic-response"]["directory"];
+        assert_eq!(dir["name"], "Test Album");
+        assert_eq!(dir["child"].as_array().unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn artists_lists_seeded_artist() {
+        let t = testing::setup(true).await;
+        let (status, json) =
+            testing::get_json(&t.app, &testing::auth_uri("getArtists", &t.user, "")).await;
+        assert_eq!(status, StatusCode::OK);
+        let artists = json["subsonic-response"]["artists"]["index"][0]["artist"]
+            .as_array()
+            .unwrap();
+        assert_eq!(artists[0]["name"], "Test Artist");
+        assert_eq!(artists[0]["albumCount"], 1);
+    }
+
+    #[tokio::test]
+    async fn artist_returns_album_entries() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri("getArtist", &t.user, &format!("&id={}", artist_id(1))),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json["subsonic-response"]["artist"]["name"], "Test Artist");
+        let albums = json["subsonic-response"]["artist"]["album"]
+            .as_array()
+            .unwrap();
+        assert_eq!(albums.len(), 1);
+        assert_eq!(albums[0]["name"], "Test Album");
+    }
+
+    #[tokio::test]
+    async fn artist_not_found() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri("getArtist", &t.user, &format!("&id={}", artist_id(999))),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(testing::error_code(&json), 70);
+    }
+
+    #[tokio::test]
+    async fn artist_info_and_artist_info2() {
+        let t = testing::setup(true).await;
+        let extra = &format!("&id={}", artist_id(1));
+        for endpoint in ["getArtistInfo", "getArtistInfo2"] {
+            let (status, json) =
+                testing::get_json(&t.app, &testing::auth_uri(endpoint, &t.user, extra)).await;
+            assert_eq!(status, StatusCode::OK, "{endpoint}");
+            assert_eq!(status_of(&json), "ok", "{endpoint}");
+        }
+    }
+
+    #[tokio::test]
+    async fn album_returns_songs() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri("getAlbum", &t.user, &format!("&id={}", album_id(1))),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json["subsonic-response"]["album"]["name"], "Test Album");
+        let songs = json["subsonic-response"]["album"]["song"]
+            .as_array()
+            .unwrap();
+        assert_eq!(songs.len(), 3);
+        assert_eq!(songs[0]["title"], "Song One");
+        assert_eq!(songs[0]["track"], 1);
+    }
+
+    #[tokio::test]
+    async fn album_info_and_album_info2() {
+        let t = testing::setup(true).await;
+        let extra = &format!("&id={}", album_id(1));
+        for endpoint in ["getAlbumInfo", "getAlbumInfo2"] {
+            let (status, json) =
+                testing::get_json(&t.app, &testing::auth_uri(endpoint, &t.user, extra)).await;
+            assert_eq!(status, StatusCode::OK, "{endpoint}");
+            assert_eq!(status_of(&json), "ok", "{endpoint}");
+        }
+    }
+
+    #[tokio::test]
+    async fn genres_aggregate_song_counts() {
+        let t = testing::setup(true).await;
+        let (status, json) =
+            testing::get_json(&t.app, &testing::auth_uri("getGenres", &t.user, "")).await;
+        assert_eq!(status, StatusCode::OK);
+        let genres = json["subsonic-response"]["genres"]["genre"]
+            .as_array()
+            .unwrap();
+        let rock = genres.iter().find(|g| g["value"] == "Rock").unwrap();
+        assert_eq!(rock["songCount"], 2);
+        let jazz = genres.iter().find(|g| g["value"] == "Jazz").unwrap();
+        assert_eq!(jazz["songCount"], 1);
+    }
+
+    #[tokio::test]
+    async fn song_returns_child() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri("getSong", &t.user, &format!("&id={}", song_id(1))),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let song = &json["subsonic-response"]["song"];
+        assert_eq!(song["title"], "Song One");
+        assert_eq!(song["artist"], "Test Artist");
+        assert_eq!(song["album"], "Test Album");
+        assert_eq!(song["duration"], 180);
+    }
+
+    #[tokio::test]
+    async fn top_songs_for_artist() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri("getTopSongs", &t.user, "&artist=Test%20Artist&count=10"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let songs = json["subsonic-response"]["topSongs"]["song"]
+            .as_array()
+            .unwrap();
+        assert_eq!(songs.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn similar_songs_and_similar_songs2() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri("getSimilarSongs", &t.user, &format!("&id={}", artist_id(1))),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status_of(&json), "ok");
+
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri("getSimilarSongs2", &t.user, &format!("&id={}", song_id(1))),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let songs = json["subsonic-response"]["similarSongs2"]["song"]
+            .as_array()
+            .unwrap();
+        assert_eq!(songs.len(), 1);
+        assert_eq!(songs[0]["title"], "Song Two");
+    }
+
+    #[tokio::test]
+    async fn now_playing_empty_then_populated() {
+        let t = testing::setup(true).await;
+        let (_, json) =
+            testing::get_json(&t.app, &testing::auth_uri("getNowPlaying", &t.user, "")).await;
+        assert_eq!(
+            json["subsonic-response"]["nowPlaying"]["entry"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
+
+        let _ = testing::get_json(
+            &t.app,
+            &testing::auth_uri(
+                "scrobble",
+                &t.user,
+                &format!("&id={}&submission=false", song_id(1)),
+            ),
+        )
+        .await;
+
+        let (status, json) =
+            testing::get_json(&t.app, &testing::auth_uri("getNowPlaying", &t.user, "")).await;
+        assert_eq!(status, StatusCode::OK);
+        let entries = json["subsonic-response"]["nowPlaying"]["entry"]
+            .as_array()
+            .unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["username"], "bob");
+        assert_eq!(entries[0]["title"], "Song One");
+    }
 }

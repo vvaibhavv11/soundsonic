@@ -1,6 +1,6 @@
 use axum::{
     Json, Router,
-    extract::{Query, State},
+    extract::{Query, RawQuery, State},
     http::StatusCode,
     routing::get,
 };
@@ -54,23 +54,6 @@ struct DeleteBookmarkQuery {
     id: String,
 }
 
-#[derive(Deserialize)]
-struct SavePlayQueueQuery {
-    #[serde(default)]
-    id: Vec<String>,
-    current: Option<String>,
-    position: Option<i64>,
-}
-
-#[derive(Deserialize)]
-#[allow(non_snake_case)]
-struct SavePlayQueueByIndexQuery {
-    #[serde(default)]
-    id: Vec<String>,
-    currentIndex: Option<i64>,
-    position: Option<i64>,
-}
-
 fn ok_empty() -> (StatusCode, Json<OpenSubSonicResponses>) {
     (
         StatusCode::OK,
@@ -94,6 +77,54 @@ fn not_found() -> (StatusCode, Json<OpenSubSonicResponses>) {
 
 fn now_iso() -> String {
     chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+/// Parses a raw query string into (key, value) pairs, URL-decoded. Used by the
+/// play queue endpoints because `id` is a repeatable parameter and axum's
+/// `Query` extractor (serde_urlencoded) cannot deserialize duplicate keys
+/// into a `Vec`.
+fn parse_raw_query(raw: Option<&str>) -> Vec<(String, String)> {
+    fn url_decode(s: &str) -> String {
+        let s = s.replace('+', " ");
+        let mut bytes = Vec::new();
+        let mut chars = s.bytes();
+        while let Some(b) = chars.next() {
+            if b == b'%' {
+                let h1 = chars.next();
+                let h2 = chars.next();
+                if let (Some(h1), Some(h2)) = (h1, h2) {
+                    let hex_str = format!("{}{}", h1 as char, h2 as char);
+                    if let Ok(val) = u8::from_str_radix(&hex_str, 16) {
+                        bytes.push(val);
+                        continue;
+                    }
+                }
+            }
+            bytes.push(b);
+        }
+        String::from_utf8_lossy(&bytes).to_string()
+    }
+
+    let mut result = Vec::new();
+    if let Some(query) = raw {
+        for pair in query.split('&') {
+            if pair.is_empty() {
+                continue;
+            }
+            let mut parts = pair.splitn(2, '=');
+            let key = parts.next().unwrap_or("");
+            let val = parts.next().unwrap_or("");
+            result.push((url_decode(key), url_decode(val)));
+        }
+    }
+    result
+}
+
+fn raw_param<'a>(params: &'a [(String, String)], key: &str) -> Option<&'a str> {
+    params
+        .iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.as_str())
 }
 
 fn lookup_user_id(conn: &mut SqliteConnection, username: &str) -> Option<i32> {
@@ -304,7 +335,7 @@ async fn get_bookmarks(
 async fn save_play_queue(
     State(state): State<AppState>,
     user: OpenSubsonicAuth,
-    Query(query): Query<SavePlayQueueQuery>,
+    RawQuery(raw_query): RawQuery,
 ) -> (StatusCode, Json<OpenSubSonicResponses>) {
     let conn = &mut match state.pool.get() {
         Ok(c) => c,
@@ -315,22 +346,33 @@ async fn save_play_queue(
         return not_found();
     };
 
-    if query.id.is_empty() {
+    let params = parse_raw_query(raw_query.as_deref());
+    let ids: Vec<String> = params
+        .iter()
+        .filter(|(k, _)| k == "id")
+        .map(|(_, v)| v.clone())
+        .collect();
+    let current = raw_param(&params, "current").map(|s| s.to_string());
+    let position = raw_param(&params, "position")
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(0);
+
+    if ids.is_empty() {
         diesel::delete(play_queues::table.filter(play_queues::userId.eq(user_id)))
             .execute(conn)
             .ok();
         return ok_empty();
     }
 
-    let mut song_ids: Vec<i32> = Vec::with_capacity(query.id.len());
-    for id in &query.id {
+    let mut song_ids: Vec<i32> = Vec::with_capacity(ids.len());
+    for id in &ids {
         match SubsonicId::decode(id) {
             Some(SubsonicId::Song(song_id)) => song_ids.push(song_id),
             _ => return not_found(),
         }
     }
 
-    let current_song_id: i32 = match &query.current {
+    let current_song_id: i32 = match &current {
         Some(current) => match SubsonicId::decode(current) {
             Some(SubsonicId::Song(song_id)) if song_ids.contains(&song_id) => song_id,
             _ => {
@@ -357,7 +399,7 @@ async fn save_play_queue(
         return not_found();
     }
 
-    let position = query.position.unwrap_or(0) as i32;
+    let position = position as i32;
     let now = now_iso();
 
     let existing: Option<i32> = play_queues::table
@@ -468,7 +510,7 @@ async fn get_play_queue(
 async fn save_play_queue_by_index(
     State(state): State<AppState>,
     user: OpenSubsonicAuth,
-    Query(query): Query<SavePlayQueueByIndexQuery>,
+    RawQuery(raw_query): RawQuery,
 ) -> (StatusCode, Json<OpenSubSonicResponses>) {
     let conn = &mut match state.pool.get() {
         Ok(c) => c,
@@ -479,8 +521,19 @@ async fn save_play_queue_by_index(
         return not_found();
     };
 
-    if query.id.is_empty() {
-        if query.currentIndex.is_some() {
+    let params = parse_raw_query(raw_query.as_deref());
+    let ids: Vec<String> = params
+        .iter()
+        .filter(|(k, _)| k == "id")
+        .map(|(_, v)| v.clone())
+        .collect();
+    let current_index_raw = raw_param(&params, "currentIndex");
+    let position = raw_param(&params, "position")
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(0);
+
+    if ids.is_empty() {
+        if current_index_raw.is_some() {
             return error(
                 OpenSubsonicErrorCode::MissingParameter,
                 StatusCode::BAD_REQUEST,
@@ -492,15 +545,15 @@ async fn save_play_queue_by_index(
         return ok_empty();
     }
 
-    let mut song_ids: Vec<i32> = Vec::with_capacity(query.id.len());
-    for id in &query.id {
+    let mut song_ids: Vec<i32> = Vec::with_capacity(ids.len());
+    for id in &ids {
         match SubsonicId::decode(id) {
             Some(SubsonicId::Song(song_id)) => song_ids.push(song_id),
             _ => return not_found(),
         }
     }
 
-    let Some(current_index) = query.currentIndex else {
+    let Some(current_index) = current_index_raw.and_then(|v| v.parse::<usize>().ok()) else {
         return error(
             OpenSubsonicErrorCode::MissingParameter,
             StatusCode::BAD_REQUEST,
@@ -516,7 +569,6 @@ async fn save_play_queue_by_index(
         return not_found();
     }
 
-    let current_index: usize = current_index as usize;
     if current_index >= song_ids.len() {
         return error(
             OpenSubsonicErrorCode::MissingParameter,
@@ -524,7 +576,7 @@ async fn save_play_queue_by_index(
         );
     }
 
-    let position = query.position.unwrap_or(0) as i32;
+    let position = position as i32;
     let now = now_iso();
 
     let existing: Option<i32> = play_queues::table
@@ -632,4 +684,282 @@ async fn get_play_queue_by_index(
             },
         )),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+    use serde_json::Value;
+
+    use crate::testing::{self, song_id, status_of};
+
+    #[tokio::test]
+    async fn create_bookmark_then_list() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri(
+                "createBookmark",
+                &t.user,
+                &format!("&id={}&position=123", song_id(1)),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status_of(&json), "ok");
+
+        let (status, json) =
+            testing::get_json(&t.app, &testing::auth_uri("getBookmarks", &t.user, "")).await;
+        assert_eq!(status, StatusCode::OK);
+        let bookmarks = json["subsonic-response"]["bookmarks"]["bookmark"]
+            .as_array()
+            .unwrap();
+        assert_eq!(bookmarks.len(), 1);
+        assert_eq!(bookmarks[0]["position"], 123);
+        assert_eq!(bookmarks[0]["username"], "bob");
+        assert_eq!(bookmarks[0]["comment"], "");
+        assert_eq!(bookmarks[0]["entry"]["id"], song_id(1));
+        assert_eq!(bookmarks[0]["entry"]["title"], "Song One");
+        assert_eq!(bookmarks[0]["entry"]["bookmarkPosition"], 123);
+    }
+
+    #[tokio::test]
+    async fn create_bookmark_upserts_position() {
+        let t = testing::setup(true).await;
+        let uri = testing::auth_uri(
+            "createBookmark",
+            &t.user,
+            &format!("&id={}&position=100", song_id(1)),
+        );
+        let (status, _) = testing::get_json(&t.app, &uri).await;
+        assert_eq!(status, StatusCode::OK);
+
+        let (status, _) = testing::get_json(
+            &t.app,
+            &testing::auth_uri(
+                "createBookmark",
+                &t.user,
+                &format!("&id={}&position=456&comment=halfway", song_id(1)),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+
+        let (_, json) =
+            testing::get_json(&t.app, &testing::auth_uri("getBookmarks", &t.user, "")).await;
+        let bookmarks = json["subsonic-response"]["bookmarks"]["bookmark"]
+            .as_array()
+            .unwrap();
+        assert_eq!(bookmarks.len(), 1);
+        assert_eq!(bookmarks[0]["position"], 456);
+        assert_eq!(bookmarks[0]["comment"], "halfway");
+
+        let (_, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri("getSong", &t.user, &format!("&id={}", song_id(1))),
+        )
+        .await;
+        assert_eq!(json["subsonic-response"]["song"]["bookmarkPosition"], 456);
+    }
+
+    #[tokio::test]
+    async fn bookmarks_are_per_user() {
+        let t = testing::setup(true).await;
+        let _ = testing::get_json(
+            &t.app,
+            &testing::auth_uri(
+                "createBookmark",
+                &t.user,
+                &format!("&id={}&position=10", song_id(1)),
+            ),
+        )
+        .await;
+
+        let (_, json) =
+            testing::get_json(&t.app, &testing::auth_uri("getBookmarks", &t.admin, "")).await;
+        assert_eq!(
+            json["subsonic-response"]["bookmarks"]["bookmark"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
+    }
+
+    #[tokio::test]
+    async fn delete_bookmark_removes_it() {
+        let t = testing::setup(true).await;
+        let _ = testing::get_json(
+            &t.app,
+            &testing::auth_uri(
+                "createBookmark",
+                &t.user,
+                &format!("&id={}&position=10", song_id(1)),
+            ),
+        )
+        .await;
+        let _ = testing::get_json(
+            &t.app,
+            &testing::auth_uri(
+                "createBookmark",
+                &t.user,
+                &format!("&id={}&position=20", song_id(2)),
+            ),
+        )
+        .await;
+
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri("deleteBookmark", &t.user, &format!("&id={}", song_id(1))),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status_of(&json), "ok");
+
+        let (_, json) =
+            testing::get_json(&t.app, &testing::auth_uri("getBookmarks", &t.user, "")).await;
+        let bookmarks = json["subsonic-response"]["bookmarks"]["bookmark"]
+            .as_array()
+            .unwrap();
+        assert_eq!(bookmarks.len(), 1);
+        assert_eq!(bookmarks[0]["entry"]["id"], song_id(2));
+    }
+
+    #[tokio::test]
+    async fn create_bookmark_unknown_song_returns_404() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri(
+                "createBookmark",
+                &t.user,
+                &format!("&id={}&position=10", song_id(999)),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(testing::error_code(&json), 70);
+    }
+
+    #[tokio::test]
+    async fn save_and_get_play_queue() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri(
+                "savePlayQueue",
+                &t.user,
+                &format!(
+                    "&id={}&id={}&current={}&position=30",
+                    song_id(1),
+                    song_id(2),
+                    song_id(1)
+                ),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status_of(&json), "ok");
+
+        let (status, json) =
+            testing::get_json(&t.app, &testing::auth_uri("getPlayQueue", &t.user, "")).await;
+        assert_eq!(status, StatusCode::OK);
+        let queue = &json["subsonic-response"]["playQueue"];
+        assert_eq!(queue["current"], song_id(1));
+        assert_eq!(queue["position"], 30);
+        assert_eq!(queue["username"], "bob");
+        assert_eq!(queue["changedBy"], "test");
+        assert_eq!(queue["entry"].as_array().unwrap().len(), 2);
+        assert_eq!(queue["entry"][1]["title"], "Song Two");
+    }
+
+    #[tokio::test]
+    async fn save_play_queue_missing_current_returns_400() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri(
+                "savePlayQueue",
+                &t.user,
+                &format!("&id={}&id={}", song_id(1), song_id(2)),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(testing::error_code(&json), 10);
+    }
+
+    #[tokio::test]
+    async fn save_play_queue_by_index_round_trip() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri(
+                "savePlayQueueByIndex",
+                &t.user,
+                &format!(
+                    "&id={}&id={}&currentIndex=1&position=15",
+                    song_id(1),
+                    song_id(2)
+                ),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status_of(&json), "ok");
+
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri("getPlayQueueByIndex", &t.user, ""),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let queue = &json["subsonic-response"]["playQueueByIndex"];
+        assert_eq!(queue["currentIndex"], 1);
+        assert_eq!(queue["position"], 15);
+        assert_eq!(queue["username"], "bob");
+        assert_eq!(queue["entry"].as_array().unwrap().len(), 2);
+        assert_eq!(queue["entry"][1]["id"], song_id(2));
+    }
+
+    #[tokio::test]
+    async fn save_play_queue_by_index_out_of_range_returns_400() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri(
+                "savePlayQueueByIndex",
+                &t.user,
+                &format!("&id={}&currentIndex=5", song_id(1)),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(testing::error_code(&json), 10);
+    }
+
+    #[tokio::test]
+    async fn save_play_queue_clears_when_empty() {
+        let t = testing::setup(true).await;
+        let _ = testing::get_json(
+            &t.app,
+            &testing::auth_uri(
+                "savePlayQueue",
+                &t.user,
+                &format!("&id={}&current={}&position=5", song_id(1), song_id(1)),
+            ),
+        )
+        .await;
+
+        let (status, json) =
+            testing::get_json(&t.app, &testing::auth_uri("savePlayQueue", &t.user, "")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status_of(&json), "ok");
+
+        let (_, json) =
+            testing::get_json(&t.app, &testing::auth_uri("getPlayQueue", &t.user, "")).await;
+        let queue = &json["subsonic-response"]["playQueue"];
+        assert_eq!(queue["current"], Value::Null);
+        assert_eq!(queue["entry"].as_array().unwrap().len(), 0);
+    }
 }

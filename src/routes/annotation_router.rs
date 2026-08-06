@@ -271,3 +271,125 @@ async fn set_rating(
 
     ok_empty()
 }
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+    use diesel::prelude::*;
+
+    use crate::schema::user_ratings;
+    use crate::testing::{self, song_id, status_of};
+
+    #[tokio::test]
+    async fn scrobble_increments_play_count() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri(
+                "scrobble",
+                &t.user,
+                &format!("&id={}&submission=true", song_id(1)),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status_of(&json), "ok");
+
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri("getSong", &t.user, &format!("&id={}", song_id(1))),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json["subsonic-response"]["song"]["playCount"], 1);
+    }
+
+    #[tokio::test]
+    async fn scrobble_unknown_song_returns_404() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri(
+                "scrobble",
+                &t.user,
+                &format!("&id={}&submission=true", song_id(999)),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(testing::error_code(&json), 70);
+    }
+
+    #[tokio::test]
+    async fn star_unstar_round_trip() {
+        let t = testing::setup(true).await;
+        let uri = testing::auth_uri(
+            "star",
+            &t.user,
+            &format!(
+                "&id={}&albumId={}&artistId={}",
+                song_id(1),
+                testing::album_id(1),
+                testing::artist_id(1)
+            ),
+        );
+        let (status, json) = testing::get_json(&t.app, &uri).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status_of(&json), "ok");
+
+        let (status, json) =
+            testing::get_json(&t.app, &testing::auth_uri("getStarred", &t.user, "")).await;
+        assert_eq!(status, StatusCode::OK);
+        let songs = json["subsonic-response"]["starred"]["song"]
+            .as_array()
+            .unwrap();
+        assert_eq!(songs.len(), 1);
+        assert_eq!(songs[0]["title"], "Song One");
+
+        let (status, _) = testing::get_json(
+            &t.app,
+            &testing::auth_uri("unstar", &t.user, &format!("&id={}", song_id(1))),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+
+        let (_, json) =
+            testing::get_json(&t.app, &testing::auth_uri("getStarred", &t.user, "")).await;
+        assert_eq!(
+            json["subsonic-response"]["starred"]["song"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
+    }
+
+    #[tokio::test]
+    async fn set_rating_persists() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri(
+                "setRating",
+                &t.user,
+                &format!("&id={}&rating=5", song_id(1)),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status_of(&json), "ok");
+
+        let mut conn = t.state.pool.get().unwrap();
+        let rows: Vec<(i32, String, i32)> = user_ratings::table
+            .select((
+                user_ratings::userId,
+                user_ratings::itemId,
+                user_ratings::rating,
+            ))
+            .load(&mut conn)
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].1, song_id(1));
+        assert_eq!(rows[0].2, 5);
+    }
+}
