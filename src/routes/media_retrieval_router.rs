@@ -12,10 +12,12 @@ use tokio::io::{AsyncSeekExt, SeekFrom};
 use tokio_util::io::ReaderStream;
 
 use crate::db::models::Song;
+use crate::lyrics::read_song_lyrics;
 use crate::routes::OpenSubsonicRouterExt;
 use crate::scanner::find_cover_art_path;
 use crate::schema::songs;
 use crate::state::AppState;
+use crate::types::lyrics::{LyricsBody, LyricsListBody, StructuredLyrics};
 use crate::types::subsonic_id::SubsonicId;
 use crate::types::types::{OpenSubSonicResponses, OpenSubsonicAuth, OpenSubsonicErrorCode};
 
@@ -24,6 +26,11 @@ pub fn media_retrieval_routes() -> Router<AppState> {
         .open_route("/stream", get(stream).post(stream).head(stream))
         .open_route("/download", get(download).post(download))
         .open_route("/getCoverArt", get(get_cover_art).post(get_cover_art))
+        .open_route("/getLyrics", get(get_lyrics).post(get_lyrics))
+        .open_route(
+            "/getLyricsBySongId",
+            get(get_lyrics_by_song_id).post(get_lyrics_by_song_id),
+        )
 }
 
 #[derive(Deserialize)]
@@ -232,6 +239,130 @@ async fn serve_audio_file(
 
     let body = Body::from_stream(ReaderStream::new(file));
     Ok((status, headers, body))
+}
+
+#[derive(Deserialize)]
+#[allow(dead_code)]
+struct LyricsQuery {
+    artist: Option<String>,
+    title: Option<String>,
+}
+
+async fn get_lyrics(
+    State(state): State<AppState>,
+    _user: OpenSubsonicAuth,
+    Query(query): Query<LyricsQuery>,
+) -> (StatusCode, Json<OpenSubSonicResponses>) {
+    let pool = state.pool.clone();
+    let artist = query.artist.clone();
+    let title = query.title.clone();
+
+    let song: Option<Song> = tokio::task::spawn_blocking(move || {
+        let conn = &mut match pool.get() {
+            Ok(c) => c,
+            Err(_) => return None,
+        };
+        let mut q = songs::table.into_boxed();
+        if let Some(artist) = &artist {
+            q = q.filter(songs::artistName.eq(artist));
+        }
+        if let Some(title) = &title {
+            q = q.filter(songs::title.eq(title));
+        }
+        q.first::<Song>(conn).ok()
+    })
+    .await
+    .unwrap_or(None);
+
+    let empty = LyricsBody {
+        artist: String::new(),
+        title: String::new(),
+        value: String::new(),
+    };
+
+    let Some(song) = song else {
+        return (
+            StatusCode::OK,
+            Json(OpenSubSonicResponses::lyrics_response(empty)),
+        );
+    };
+
+    let artist = song.artistName.clone();
+    let title = song.title.clone();
+    let path = song.path.clone();
+    let extract_artist = artist.clone();
+    let extract_title = title.clone();
+    let structured: Vec<StructuredLyrics> = tokio::task::spawn_blocking(move || {
+        read_song_lyrics(&path, &extract_artist, &extract_title)
+    })
+    .await
+    .unwrap_or_default();
+
+    let body = structured
+        .iter()
+        .find(|s| !s.synced)
+        .or_else(|| structured.first())
+        .map(|s| LyricsBody {
+            artist: s.displayArtist.clone().unwrap_or(artist),
+            title: s.displayTitle.clone().unwrap_or(title),
+            value: s
+                .line
+                .iter()
+                .map(|l| l.value.clone())
+                .collect::<Vec<_>>()
+                .join("\n"),
+        })
+        .unwrap_or(empty);
+
+    (
+        StatusCode::OK,
+        Json(OpenSubSonicResponses::lyrics_response(body)),
+    )
+}
+
+async fn get_lyrics_by_song_id(
+    State(state): State<AppState>,
+    _user: OpenSubsonicAuth,
+    Query(query): Query<IdQuery>,
+) -> (StatusCode, Json<OpenSubSonicResponses>) {
+    let Some(SubsonicId::Song(song_id)) = SubsonicId::decode(&query.id) else {
+        return error_json(OpenSubsonicErrorCode::NotFound);
+    };
+
+    let pool = state.pool.clone();
+    let song: Option<Song> = tokio::task::spawn_blocking(move || {
+        let conn = &mut match pool.get() {
+            Ok(c) => c,
+            Err(_) => return None,
+        };
+        songs::table
+            .filter(songs::id.eq(song_id))
+            .first::<Song>(conn)
+            .ok()
+    })
+    .await
+    .unwrap_or(None);
+
+    let Some(song) = song else {
+        return error_json(OpenSubsonicErrorCode::NotFound);
+    };
+
+    let artist = song.artistName.clone();
+    let title = song.title.clone();
+    let path = song.path.clone();
+    let structured: Vec<StructuredLyrics> =
+        tokio::task::spawn_blocking(move || read_song_lyrics(&path, &artist, &title))
+            .await
+            .unwrap_or_default();
+
+    (
+        StatusCode::OK,
+        Json(OpenSubSonicResponses::lyrics_list_response(
+            LyricsListBody {
+                structuredLyrics: structured,
+            },
+        )),
+    )
 }
 
 async fn get_cover_art(

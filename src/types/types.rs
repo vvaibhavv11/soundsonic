@@ -16,6 +16,7 @@ use crate::{
         SearchResult2Body, SearchResult3Body, SimilarSongs2Body, SimilarSongsBody, SongBody,
         SongsByGenreBody, Starred2Body, StarredBody, TopSongsBody, UserBody, UsersBody,
     },
+    types::lyrics::{LyricsBody, LyricsListBody},
     types::system::{LicenseBody, LicenseResponse, OpenSubSonicExtension, OpenSubSonicExtensions},
 };
 
@@ -349,6 +350,14 @@ pub enum OpenSubSonicResponses {
         #[serde(rename = "subsonic-response")]
         subsonic_response: BaseResponse<UsersBody>,
     },
+    Lyrics {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<LyricsBody>,
+    },
+    LyricsList {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<LyricsListBody>,
+    },
 }
 
 impl OpenSubSonicResponses {
@@ -600,6 +609,18 @@ impl OpenSubSonicResponses {
 
     pub fn users_response(body: UsersBody) -> Self {
         Self::UsersList {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn lyrics_response(body: LyricsBody) -> Self {
+        Self::Lyrics {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn lyrics_list_response(body: LyricsListBody) -> Self {
+        Self::LyricsList {
             subsonic_response: Self::base_response(Some(body)),
         }
     }
