@@ -98,6 +98,7 @@ fn song_to_child(song: &Song) -> Child {
         play_count: Some(song.playCount as i64),
         disc_number: song.discNumber,
         created: Some(song.createdAt.clone()),
+        bookmark_position: None,
     }
 }
 
@@ -279,4 +280,93 @@ async fn search3(
             },
         },
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+
+    use crate::testing::{self, status_of};
+
+    #[tokio::test]
+    async fn search2_finds_songs_and_artists() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri(
+                "search2",
+                &t.user,
+                "&query=Song&songCount=10&albumCount=10&artistCount=10",
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status_of(&json), "ok");
+        let songs = json["subsonic-response"]["searchResult2"]["song"]
+            .as_array()
+            .unwrap();
+        assert_eq!(songs.len(), 3);
+
+        let (_, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri("search2", &t.user, "&query=Test%20Artist"),
+        )
+        .await;
+        let artists = json["subsonic-response"]["searchResult2"]["artist"]
+            .as_array()
+            .unwrap();
+        assert!(!artists.is_empty());
+        assert_eq!(artists[0]["title"], "Test Artist");
+    }
+
+    #[tokio::test]
+    async fn search2_no_match_returns_empty() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri("search2", &t.user, "&query=zzzznothing"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            json["subsonic-response"]["searchResult2"]["song"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
+    }
+
+    #[tokio::test]
+    async fn search3_finds_songs() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri("search3", &t.user, "&query=Song%20Two"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status_of(&json), "ok");
+        let songs = json["subsonic-response"]["searchResult3"]["song"]
+            .as_array()
+            .unwrap();
+        assert_eq!(songs.len(), 1);
+        assert_eq!(songs[0]["title"], "Song Two");
+    }
+
+    #[tokio::test]
+    async fn search3_finds_album() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri("search3", &t.user, "&query=Test%20Album"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let albums = json["subsonic-response"]["searchResult3"]["album"]
+            .as_array()
+            .unwrap();
+        assert_eq!(albums.len(), 1);
+        assert_eq!(albums[0]["name"], "Test Album");
+    }
 }

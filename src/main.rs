@@ -6,6 +6,9 @@ mod scanner;
 mod schema;
 mod state;
 mod types;
+
+#[cfg(test)]
+mod testing;
 use axum::Router;
 use diesel::SqliteConnection;
 use diesel::r2d2::{ConnectionManager, Pool};
@@ -18,6 +21,7 @@ use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitEx
 
 use crate::admin::routes::admin_router;
 use crate::routes::annotation_router::annotation_routes;
+use crate::routes::bookmark_router::bookmark_routes;
 use crate::routes::browsing_router::browsing_routes;
 use crate::routes::lists_router::lists_routes;
 use crate::routes::media_retrieval_router::media_retrieval_routes;
@@ -89,7 +93,8 @@ async fn main() {
                 .merge(search_routes())
                 .merge(lists_routes())
                 .merge(annotation_routes())
-                .merge(playlist_routes()),
+                .merge(playlist_routes())
+                .merge(bookmark_routes()),
         )
         .nest("/admin", admin_router())
         .layer(TraceLayer::new_for_http())

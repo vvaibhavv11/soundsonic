@@ -1,20 +1,23 @@
 # SoundSonic
 
-A Rust-based server implementing parts of the OpenSubsonic API protocol.
+A Rust-based server implementing parts of the [OpenSubsonic](https://opensubsonic.netlify.app/) API protocol, with a server-rendered admin panel.
 
 ## Overview
 
-SoundSonic is a lightweight server built with Rust that implements the [OpenSubsonic](https://opensubsonic.netlify.app/) API specification. The long-term goal is to support streaming a local music collection to OpenSubsonic-compatible clients.
+SoundSonic is a lightweight server built with Rust that implements the OpenSubsonic API specification. The long-term goal is to support streaming a local music collection to OpenSubsonic-compatible clients. It includes a media library scanner (audio tag reading via `lofty`), SQLite storage, and an admin panel for user/media-folder management.
 
 ## Status
 
-This project is under active development. Only a small subset of the OpenSubsonic API is implemented today (see **API Endpoints**).
+This project is under active development. A subset of the OpenSubsonic API is implemented today (see **API Endpoints**). Endpoint behavior is verified by an in-file test suite (63 tests).
 
 ## Features
 
 - **OpenSubsonic Response Envelope**: Consistent `subsonic-response` JSON format
 - **OpenSubsonic Extensions Endpoint**: Exposes supported extensions via `getOpenSubsonicExtensions`
-- **User Creation**: `createUser.view` endpoint with role/permission fields
+- **51 API endpoints**: System, user management, scanning, browsing, lists, search, annotation, media retrieval (streaming, cover art, lyrics), playlists, bookmarks and play queues
+- **Byte-range streaming**: HTTP `Range` support for audio streaming
+- **Media library scanner**: Walks media folders, reads audio tags (lofty), discovers cover art and LRC lyrics
+- **Admin panel**: Server-rendered UI for user, media folder, and settings management
 - **SQLite + Diesel**: Lightweight local storage
 - **Axum + Tokio**: Async HTTP server runtime
 
@@ -24,13 +27,13 @@ This project is under active development. Only a small subset of the OpenSubsoni
 - **Axum** - Web framework
 - **Tokio** - Async runtime
 - **Diesel** - ORM with SQLite
+- **Maud** - Server-side HTML templates (admin panel)
 - **Serde** - Serialization/deserialization
 
 ## Prerequisites
 
 - Rust (latest stable version)
 - SQLite (system library)
-- Diesel CLI (for database migrations)
 
 ## Installation
 
@@ -40,12 +43,7 @@ git clone <your-repository-url>
 cd soundsonic
 ```
 
-2. Install Diesel CLI (SQLite):
-```bash
-cargo install diesel_cli --no-default-features --features sqlite
-```
-
-3. Set up the database URL:
+2. Set up the database URL (optional — defaults to `~/.local/share/soundsonic/soundsonic.db`):
 ```bash
 export DATABASE_URL=database.db
 ```
@@ -55,36 +53,102 @@ Or create a `.env` file:
 DATABASE_URL=database.db
 ```
 
-4. Run database migrations:
-```bash
-diesel migration run
-```
-
-5. Build and run the server:
+3. Build and run the server:
 ```bash
 cargo run
 ```
 
-The server will start on `http://0.0.0.0:3311`.
+The server will start on `http://0.0.0.0:3311`. Database migrations run automatically on startup (no Diesel CLI needed). The admin panel is available at `/admin` (bootstrap credentials: `admin/admin` on first run).
 
 ## API Endpoints
 
-All endpoints are nested under the `/rest` prefix.
+All endpoints are nested under the `/rest` prefix and accept both `GET` and `POST` (with `application/x-www-form-urlencoded`). Authentication uses the standard OpenSubsonic token scheme (`t = md5(password + salt)`).
 
 ### System
 
-- `GET /rest/getOpenSubsonicExtensions`
-- `POST /rest/getOpenSubsonicExtensions`
+- `ping`
+- `license`
+- `getOpenSubsonicExtensions`
 
 ### User Management
 
-- `GET /rest/createUser.view`
-- `POST /rest/createUser.view` (accepts `application/x-www-form-urlencoded`)
+- `createUser`
+- `getUser`
+- `getUsers`
+
+### Scanning
+
+- `startScan`
+- `getScanStatus`
+
+### Browsing
+
+- `getMusicFolders`
+- `getIndexes`
+- `getMusicDirectory`
+- `getArtists`
+- `getArtist`
+- `getArtistInfo`
+- `getArtistInfo2`
+- `getAlbum`
+- `getAlbumInfo`
+- `getAlbumInfo2`
+- `getGenres`
+- `getSong`
+- `getTopSongs`
+- `getSimilarSongs`
+- `getSimilarSongs2`
+- `getNowPlaying`
+
+### Lists
+
+- `getRandomSongs`
+- `getSongsByGenre`
+- `getStarred`
+- `getStarred2`
+
+### Search
+
+- `search2`
+- `search3`
+
+### Annotation
+
+- `scrobble`
+- `star`
+- `unstar`
+- `setRating`
+
+### Media Retrieval
+
+- `stream` (supports HTTP byte-range requests)
+- `download`
+- `getCoverArt`
+- `getLyrics`
+- `getLyricsBySongId`
+
+### Playlists
+
+- `getPlaylists`
+- `getPlaylist`
+- `createPlaylist`
+- `updatePlaylist`
+- `deletePlaylist`
+
+### Bookmarks & Play Queues
+
+- `createBookmark`
+- `deleteBookmark`
+- `getBookmarks`
+- `savePlayQueue`
+- `savePlayQueueByIndex`
+- `getPlayQueue`
+- `getPlayQueueByIndex`
 
 Example:
 ```bash
-curl -X POST 'http://localhost:3311/rest/createUser.view' \
-  -d 'username=alice&password=secret&email=alice@example.com&adminRole=true&streamRole=true'
+curl -X POST 'http://localhost:3311/rest/createUser' \
+  -d 'u=admin&t=<md5-token>&s=<salt>&v=1.16.1&c=curl&f=json&username=alice&password=secret&email=alice@example.com&adminRole=true&streamRole=true'
 ```
 
 ### Request/Response Format
@@ -125,7 +189,7 @@ Users can have the following permissions:
 
 The server can be configured via environment variables:
 
-- `DATABASE_URL` - Path to the SQLite database file (required)
+- `DATABASE_URL` - Path to the SQLite database file (defaults to `~/.local/share/soundsonic/soundsonic.db`)
 
 ## Development
 
@@ -139,11 +203,21 @@ cargo run
 cargo build --release
 ```
 
+### Running tests:
+```bash
+cargo test
+```
+
+The test suite (63 tests) spins up isolated temporary databases and fixtures and exercises all routers end-to-end. Tests live in `#[cfg(test)]` modules within each router file, backed by a shared harness in `src/testing.rs`.
+
 ### Database schema changes:
 ```bash
+cargo install diesel_cli --no-default-features --features sqlite
 diesel migration generate <migration_name>
 diesel migration run
 ```
+
+Migrations are embedded and applied automatically on server start; `src/schema.rs` is regenerated by `diesel migration run` (do not hand-edit it).
 
 ## Supported OpenSubsonic Extensions
 

@@ -17,6 +17,7 @@ impl OpenSubsonicRouterExt for Router<AppState> {
 }
 
 pub mod annotation_router;
+pub mod bookmark_router;
 pub mod browsing_router;
 pub mod lists_router;
 pub mod media_retrieval_router;

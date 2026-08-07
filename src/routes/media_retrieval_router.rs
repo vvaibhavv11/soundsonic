@@ -8,7 +8,7 @@ use axum::{
 use diesel::prelude::*;
 use serde::Deserialize;
 use tokio::fs::File;
-use tokio::io::{AsyncSeekExt, SeekFrom};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, SeekFrom};
 use tokio_util::io::ReaderStream;
 
 use crate::db::models::Song;
@@ -237,7 +237,7 @@ async fn serve_audio_file(
             .map_err(|_| error_json(OpenSubsonicErrorCode::Generic))?;
     }
 
-    let body = Body::from_stream(ReaderStream::new(file));
+    let body = Body::from_stream(ReaderStream::new(file.take(body_len)));
     Ok((status, headers, body))
 }
 
@@ -397,4 +397,173 @@ async fn get_cover_art(
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
 
     Ok((StatusCode::OK, headers, body))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::{StatusCode, header};
+    use tower::ServiceExt;
+
+    use crate::testing::{self, LYRICS_VALUE, song_id, status_of};
+
+    #[tokio::test]
+    async fn stream_serves_audio_bytes() {
+        let t = testing::setup(true).await;
+        let (status, headers, bytes) = testing::get_bytes(
+            &t.app,
+            &testing::auth_uri("stream", &t.user, &format!("&id={}", song_id(1))),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers.get(header::CONTENT_TYPE).unwrap(), "audio/wav");
+        assert!(bytes.len() > 1000);
+
+        let expected = std::fs::metadata(t.fixture_dir.join("song_1.wav"))
+            .unwrap()
+            .len() as usize;
+        assert_eq!(bytes.len(), expected);
+    }
+
+    #[tokio::test]
+    async fn stream_supports_byte_range() {
+        let t = testing::setup(true).await;
+        let request = axum::http::Request::builder()
+            .uri(testing::auth_uri(
+                "stream",
+                &t.user,
+                &format!("&id={}", song_id(1)),
+            ))
+            .header(header::RANGE, "bytes=0-9")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = t.app.clone().oneshot(request).await.expect("oneshot");
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024)
+            .await
+            .unwrap()
+            .to_vec();
+        assert_eq!(status, StatusCode::PARTIAL_CONTENT);
+        assert_eq!(bytes.len(), 10);
+        let file_len = std::fs::metadata(t.fixture_dir.join("song_1.wav"))
+            .unwrap()
+            .len();
+        assert_eq!(
+            headers
+                .get(header::CONTENT_RANGE)
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            format!("bytes 0-9/{file_len}")
+        );
+    }
+
+    #[tokio::test]
+    async fn stream_unknown_song_returns_404() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri("stream", &t.user, &format!("&id={}", song_id(999))),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(testing::error_code(&json), 70);
+    }
+
+    #[tokio::test]
+    async fn download_attaches_disposition() {
+        let t = testing::setup(true).await;
+        let (status, headers, bytes) = testing::get_bytes(
+            &t.app,
+            &testing::auth_uri("download", &t.user, &format!("&id={}", song_id(1))),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            headers.get(header::CONTENT_DISPOSITION).unwrap(),
+            "attachment; filename=\"song_1.wav\""
+        );
+        assert!(bytes.len() > 1000);
+    }
+
+    #[tokio::test]
+    async fn cover_art_serves_png() {
+        let t = testing::setup(true).await;
+        let (status, headers, bytes) = testing::get_bytes(
+            &t.app,
+            &testing::auth_uri(
+                "getCoverArt",
+                &t.user,
+                &format!("&id={}", testing::album_id(1)),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers.get(header::CONTENT_TYPE).unwrap(), "image/png");
+        assert_eq!(bytes.len(), 69);
+
+        let (status, _, _) = testing::get_bytes(
+            &t.app,
+            &testing::auth_uri("getCoverArt", &t.user, "&id=al-999"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn lyrics_from_sidecar_by_artist_title() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri(
+                "getLyrics",
+                &t.user,
+                "&artist=Test%20Artist&title=Song%20One",
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status_of(&json), "ok");
+        assert_eq!(json["subsonic-response"]["value"], LYRICS_VALUE);
+    }
+
+    #[tokio::test]
+    async fn lyrics_by_song_id() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri("getLyricsBySongId", &t.user, &format!("&id={}", song_id(1))),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let structured = json["subsonic-response"]["structuredLyrics"]
+            .as_array()
+            .unwrap();
+        assert_eq!(structured.len(), 1);
+        assert_eq!(structured[0]["lang"], "und");
+        assert_eq!(structured[0]["synced"], true);
+        let lines: Vec<&str> = structured[0]["line"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|l| l["value"].as_str())
+            .collect();
+        assert_eq!(lines, vec!["First line of lyrics", "Second line of lyrics"]);
+    }
+
+    #[tokio::test]
+    async fn lyrics_empty_when_no_sidecar() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri(
+                "getLyrics",
+                &t.user,
+                "&artist=Test%20Artist&title=Song%20Two",
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json["subsonic-response"]["value"], "");
+    }
 }

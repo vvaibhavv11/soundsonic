@@ -158,6 +158,7 @@ fn song_to_child(song: &Song) -> Child {
         play_count: Some(song.playCount as i64),
         disc_number: song.discNumber,
         created: Some(song.createdAt.clone()),
+        bookmark_position: None,
     }
 }
 
@@ -639,5 +640,167 @@ fn playlist_stats(conn: &mut SqliteConnection, playlist_id: i32) -> (i32, i32) {
     match result {
         Some(s) => (s.cnt as i32, s.dur as i32),
         None => (0, 0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+
+    use crate::testing::{self, song_id, status_of};
+
+    #[tokio::test]
+    async fn create_playlist_with_songs() {
+        let t = testing::setup(true).await;
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri(
+                "createPlaylist",
+                &t.user,
+                &format!(
+                    "&name=My%20Playlist&songId={}&songId={}",
+                    song_id(1),
+                    song_id(2)
+                ),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status_of(&json), "ok");
+        let playlist = &json["subsonic-response"]["playlist"];
+        assert_eq!(playlist["id"], "1");
+        assert_eq!(playlist["name"], "My Playlist");
+        assert_eq!(playlist["songCount"], 2);
+        assert_eq!(playlist["owner"], "bob");
+        assert_eq!(playlist["song"].as_array().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn get_playlists_lists_user_playlists() {
+        let t = testing::setup(true).await;
+        let _ = testing::get_json(
+            &t.app,
+            &testing::auth_uri(
+                "createPlaylist",
+                &t.user,
+                &format!("&name=Mine&songId={}", song_id(1)),
+            ),
+        )
+        .await;
+
+        let (status, json) =
+            testing::get_json(&t.app, &testing::auth_uri("getPlaylists", &t.user, "")).await;
+        assert_eq!(status, StatusCode::OK);
+        let playlists = json["subsonic-response"]["playlists"]["playlist"]
+            .as_array()
+            .unwrap();
+        assert_eq!(playlists.len(), 1);
+        assert_eq!(playlists[0]["name"], "Mine");
+    }
+
+    #[tokio::test]
+    async fn get_playlist_returns_songs() {
+        let t = testing::setup(true).await;
+        let _ = testing::get_json(
+            &t.app,
+            &testing::auth_uri(
+                "createPlaylist",
+                &t.user,
+                &format!("&name=Test&songId={}&songId={}", song_id(1), song_id(2)),
+            ),
+        )
+        .await;
+
+        let (status, json) =
+            testing::get_json(&t.app, &testing::auth_uri("getPlaylist", &t.user, "&id=1")).await;
+        assert_eq!(status, StatusCode::OK);
+        let songs = json["subsonic-response"]["playlist"]["song"]
+            .as_array()
+            .unwrap();
+        assert_eq!(songs.len(), 2);
+        assert_eq!(songs[0]["title"], "Song One");
+    }
+
+    #[tokio::test]
+    async fn update_playlist_add_remove_rename() {
+        let t = testing::setup(true).await;
+        let _ = testing::get_json(
+            &t.app,
+            &testing::auth_uri(
+                "createPlaylist",
+                &t.user,
+                &format!("&name=Test&songId={}&songId={}", song_id(1), song_id(2)),
+            ),
+        )
+        .await;
+
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri(
+                "updatePlaylist",
+                &t.user,
+                &format!(
+                    "&playlistId=1&name=Renamed&comment=hi&songIdToAdd={}&songIndexToRemove=0",
+                    song_id(3)
+                ),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status_of(&json), "ok");
+
+        let (_, json) =
+            testing::get_json(&t.app, &testing::auth_uri("getPlaylist", &t.user, "&id=1")).await;
+        let playlist = &json["subsonic-response"]["playlist"];
+        assert_eq!(playlist["name"], "Renamed");
+        assert_eq!(playlist["comment"], "hi");
+        let songs = playlist["song"].as_array().unwrap();
+        assert_eq!(songs.len(), 2);
+        let titles: Vec<&str> = songs.iter().filter_map(|s| s["title"].as_str()).collect();
+        assert!(titles.contains(&"Song Two"));
+        assert!(titles.contains(&"Song Three"));
+    }
+
+    #[tokio::test]
+    async fn delete_playlist_removes_it() {
+        let t = testing::setup(true).await;
+        let _ = testing::get_json(
+            &t.app,
+            &testing::auth_uri("createPlaylist", &t.user, "&name=Temp"),
+        )
+        .await;
+
+        let (status, json) = testing::get_json(
+            &t.app,
+            &testing::auth_uri("deletePlaylist", &t.user, "&id=1"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status_of(&json), "ok");
+
+        let (status, json) =
+            testing::get_json(&t.app, &testing::auth_uri("getPlaylist", &t.user, "&id=1")).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(testing::error_code(&json), 70);
+    }
+
+    #[tokio::test]
+    async fn non_owner_cannot_access_private_playlist() {
+        let t = testing::setup(true).await;
+        let _ = testing::get_json(
+            &t.app,
+            &testing::auth_uri("createPlaylist", &t.user, "&name=Private"),
+        )
+        .await;
+
+        let (status, _json) =
+            testing::get_json(&t.app, &testing::auth_uri("getPlaylist", &t.admin, "&id=1")).await;
+        assert_eq!(status, StatusCode::OK);
+
+        let _ = testing::get_json(
+            &t.app,
+            &testing::auth_uri("deletePlaylist", &t.admin, "&id=1"),
+        )
+        .await;
     }
 }

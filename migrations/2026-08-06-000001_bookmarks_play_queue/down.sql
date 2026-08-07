@@ -1,0 +1,1 @@
+-- This file should always remain empty. It is reverted by `diesel migration redo`.
