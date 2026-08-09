@@ -14,7 +14,7 @@ This project is under active development. A subset of the OpenSubsonic API is im
 
 - **OpenSubsonic Response Envelope**: Consistent `subsonic-response` JSON format
 - **OpenSubsonic Extensions Endpoint**: Exposes supported extensions via `getOpenSubsonicExtensions`
-- **51 API endpoints**: System, user management, scanning, browsing, lists, search, annotation, media retrieval (streaming, cover art, lyrics), playlists, bookmarks and play queues
+- **55 API endpoints**: System, user management, scanning, browsing, lists, search, annotation, media retrieval (streaming, cover art, lyrics), playlists, bookmarks, play queues and sharing
 - **Byte-range streaming**: HTTP `Range` support for audio streaming
 - **Media library scanner**: Walks media folders, reads audio tags (lofty), discovers cover art and LRC lyrics
 - **Admin panel**: Server-rendered UI for user, media folder, and settings management
@@ -144,6 +144,15 @@ All endpoints are nested under the `/rest` prefix and accept both `GET` and `POS
 - `savePlayQueueByIndex`
 - `getPlayQueue`
 - `getPlayQueueByIndex`
+
+### Sharing
+
+- `createShare`
+- `getShares`
+- `updateShare`
+- `deleteShare`
+
+Shared media links (`/share.php?id=..&secret=..`) are publicly viewable; the `secret` grants access and cannot be recovered from the URL alone.
 
 Example:
 ```bash

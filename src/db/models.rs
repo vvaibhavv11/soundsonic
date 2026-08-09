@@ -1,7 +1,7 @@
 use crate::schema::{
     albums, app_settings, artists, bookmarks, genres, media_folders, play_queue_entries,
-    play_queues, playlist_songs, playlists, songs, starred_items, user_music_folders, user_ratings,
-    users,
+    play_queues, playlist_songs, playlists, share_entries, shares, songs, starred_items,
+    user_music_folders, user_ratings, users,
 };
 use diesel::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -358,6 +358,45 @@ pub struct PlayQueueEntry {
 #[diesel(table_name = play_queue_entries)]
 pub struct NewPlayQueueEntry {
     pub queueId: i32,
+    pub songId: i32,
+    pub sortOrder: i32,
+}
+
+#[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
+#[diesel(table_name = shares)]
+#[derive(Serialize, Deserialize)]
+pub struct Share {
+    pub id: i32,
+    pub userId: i32,
+    pub secret: String,
+    pub description: String,
+    pub visitCount: i32,
+    pub createdAt: String,
+    pub expiresAt: Option<String>,
+}
+
+#[derive(Debug, Clone, Insertable)]
+#[diesel(table_name = shares)]
+pub struct NewShare {
+    pub userId: i32,
+    pub secret: String,
+    pub description: String,
+    pub expiresAt: Option<String>,
+}
+
+#[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
+#[diesel(table_name = share_entries)]
+pub struct ShareEntry {
+    pub id: i32,
+    pub shareId: i32,
+    pub songId: i32,
+    pub sortOrder: i32,
+}
+
+#[derive(Debug, Clone, Insertable)]
+#[diesel(table_name = share_entries)]
+pub struct NewShareEntry {
+    pub shareId: i32,
     pub songId: i32,
     pub sortOrder: i32,
 }

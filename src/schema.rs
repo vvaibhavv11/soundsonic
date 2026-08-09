@@ -131,6 +131,27 @@ diesel::table! {
 }
 
 diesel::table! {
+    share_entries (id) {
+        id -> Integer,
+        shareId -> Integer,
+        songId -> Integer,
+        sortOrder -> Integer,
+    }
+}
+
+diesel::table! {
+    shares (id) {
+        id -> Integer,
+        userId -> Integer,
+        secret -> Text,
+        description -> Text,
+        visitCount -> Integer,
+        createdAt -> Text,
+        expiresAt -> Nullable<Text>,
+    }
+}
+
+diesel::table! {
     songs (id) {
         id -> Integer,
         title -> Text,
@@ -217,6 +238,9 @@ diesel::joinable!(play_queues -> users (userId));
 diesel::joinable!(playlist_songs -> playlists (playlistId));
 diesel::joinable!(playlist_songs -> songs (songId));
 diesel::joinable!(playlists -> users (ownerId));
+diesel::joinable!(share_entries -> shares (shareId));
+diesel::joinable!(share_entries -> songs (songId));
+diesel::joinable!(shares -> users (userId));
 diesel::joinable!(songs -> albums (albumId));
 diesel::joinable!(songs -> artists (artistId));
 diesel::joinable!(songs -> media_folders (mediaFolderId));
@@ -235,6 +259,8 @@ diesel::allow_tables_to_appear_in_same_query!(
     play_queues,
     playlist_songs,
     playlists,
+    share_entries,
+    shares,
     songs,
     starred_items,
     user_music_folders,
