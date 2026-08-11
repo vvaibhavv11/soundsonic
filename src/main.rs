@@ -28,6 +28,7 @@ use crate::routes::media_retrieval_router::media_retrieval_routes;
 use crate::routes::playlist_router::playlist_routes;
 use crate::routes::scanning_router::scanning_routes;
 use crate::routes::search_router::search_routes;
+use crate::routes::sharing_router::{share_page_route, sharing_routes};
 use crate::routes::system_router::system_routers;
 use crate::routes::user_management_router::user_management_routs;
 use crate::state::AdminEventLevel;
@@ -94,8 +95,10 @@ async fn main() {
                 .merge(lists_routes())
                 .merge(annotation_routes())
                 .merge(playlist_routes())
-                .merge(bookmark_routes()),
+                .merge(bookmark_routes())
+                .merge(sharing_routes()),
         )
+        .merge(share_page_route())
         .nest("/admin", admin_router())
         .layer(TraceLayer::new_for_http())
         .with_state(state);

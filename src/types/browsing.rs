@@ -691,3 +691,30 @@ pub struct PlayQueueByIndexContent {
 pub struct PlayQueueByIndexBody {
     pub play_queue_by_index: PlayQueueByIndexContent,
 }
+
+// ---------- getShares / createShare ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Share {
+    pub id: String,
+    pub url: String,
+    pub description: String,
+    pub username: String,
+    pub created: String,
+    pub visit_count: i64,
+    #[serde(default)]
+    pub entry: Vec<Child>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharesContent {
+    pub share: Vec<Share>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharesBody {
+    pub shares: SharesContent,
+}

@@ -14,8 +14,8 @@ use crate::{
         ArtistWithAlbums, ArtistsBody, BookmarksBody, DirectoryBody, GenresBody, IndexesBody,
         MusicFoldersBody, NowPlayingBody, PlayQueueBody, PlayQueueByIndexBody, PlaylistBody,
         PlaylistsBody, RandomSongsBody, ScanStatusBody, SearchResult2Body, SearchResult3Body,
-        SimilarSongs2Body, SimilarSongsBody, SongBody, SongsByGenreBody, Starred2Body, StarredBody,
-        TopSongsBody, UserBody, UsersBody,
+        SharesBody, SimilarSongs2Body, SimilarSongsBody, SongBody, SongsByGenreBody, Starred2Body,
+        StarredBody, TopSongsBody, UserBody, UsersBody,
     },
     types::lyrics::{LyricsBody, LyricsListBody},
     types::system::{LicenseBody, LicenseResponse, OpenSubSonicExtension, OpenSubSonicExtensions},
@@ -371,6 +371,10 @@ pub enum OpenSubSonicResponses {
         #[serde(rename = "subsonic-response")]
         subsonic_response: BaseResponse<PlayQueueByIndexBody>,
     },
+    Shares {
+        #[serde(rename = "subsonic-response")]
+        subsonic_response: BaseResponse<SharesBody>,
+    },
 }
 
 impl OpenSubSonicResponses {
@@ -652,6 +656,12 @@ impl OpenSubSonicResponses {
 
     pub fn play_queue_by_index_response(body: PlayQueueByIndexBody) -> Self {
         Self::PlayQueueByIndex {
+            subsonic_response: Self::base_response(Some(body)),
+        }
+    }
+
+    pub fn shares_response(body: SharesBody) -> Self {
+        Self::Shares {
             subsonic_response: Self::base_response(Some(body)),
         }
     }
